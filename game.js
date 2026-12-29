@@ -169,6 +169,7 @@
     boost: 100,
     boosting: false,
     invuln: 0,
+    obstaclePenaltyCd: 0,
     wakeTimer: 0,
   };
 
@@ -410,6 +411,7 @@
     player.boost = 100;
     player.boosting = false;
     player.invuln = 0;
+    player.obstaclePenaltyCd = 0;
     player.wakeTimer = 0;
 
     wastes = [];
@@ -592,6 +594,12 @@
           player.vx -= 1.35 * dot * nx;
           player.vy -= 1.35 * dot * ny;
         }
+        if (player.obstaclePenaltyCd <= 0) {
+          player.obstaclePenaltyCd = 0.8;
+          score = Math.max(0, score - 5);
+          addPopup(player.x, player.y - 20, "-5", "#fdba74");
+          playTone(130, 0.12, "square", 0.04, 90);
+        }
       }
     }
 
@@ -605,6 +613,7 @@
     }
 
     if (player.invuln > 0) player.invuln -= dt;
+    if (player.obstaclePenaltyCd > 0) player.obstaclePenaltyCd -= dt;
 
     // Wake trail
     player.wakeTimer -= dt;
@@ -753,13 +762,14 @@
         const dist = Math.hypot(a.x - player.x, a.y - player.y);
         if (dist < a.radius + player.radius - 4) {
           lives -= 1;
+          score = Math.max(0, score - 20);
           combo = 0;
           comboTimer = 0;
           player.invuln = 1.6;
           shakeTime = 0.28;
           shakeMag = 8;
           addParticles(player.x, player.y, "#f87171", 18, 170);
-          addPopup(player.x, player.y - 18, "CAREFUL!", "#fca5a5");
+          addPopup(player.x, player.y - 18, "-20 CAREFUL!", "#fca5a5");
           playHitSound();
 
           // Knockback
