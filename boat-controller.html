@@ -87,8 +87,8 @@
 <body>
   <div class="hud">
     <h1>Eco Cleanup Boat</h1>
-    <div>Use <b>Arrow Keys</b> or <b>WASD</b> to move in 4 directions.</div>
-    <div id="coords">Position: 0, 0</div>
+    <div>Use <b>Arrow Keys</b> or <b>WASD</b> to move • <b>Shift / Space</b> to boost.</div>
+    <div id="coords">Position: 0, 0 • Speed: 0 px/s</div>
   </div>
 
   <div class="keys" aria-hidden="true">
@@ -137,8 +137,12 @@
         vx: 0,
         vy: 0,
         angle: -Math.PI / 2,
-        accel: 900,
-        maxSpeed: 290,
+        radius: 26,
+        accel: 1100,
+        boostAccel: 1600,
+        maxSpeed: 280,
+        boostSpeed: 420,
+        drag: 5.2,
         wakeTimer: 0,
       };
 
@@ -146,7 +150,7 @@
       const keys = new Set();
 
       window.addEventListener("keydown", (e) => {
-        if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) {
+        if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
           e.preventDefault();
         }
         keys.add(e.code);
@@ -156,11 +160,18 @@
         keys.delete(e.code);
       });
 
+      // Prevent stuck keys if user switches tabs or loses window focus
+      window.addEventListener("blur", () => keys.clear());
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) keys.clear();
+      });
+
       function update(dt) {
         const up = keys.has("ArrowUp") || keys.has("KeyW");
         const down = keys.has("ArrowDown") || keys.has("KeyS");
         const left = keys.has("ArrowLeft") || keys.has("KeyA");
         const right = keys.has("ArrowRight") || keys.has("KeyD");
+        const boost = keys.has("ShiftLeft") || keys.has("ShiftRight") || keys.has("Space");
 
         keyUI.up.classList.toggle("active", up);
         keyUI.down.classList.toggle("active", down);
@@ -170,54 +181,75 @@
         let ix = (right ? 1 : 0) - (left ? 1 : 0);
         let iy = (down ? 1 : 0) - (up ? 1 : 0);
 
+        // Normalize diagonal input so diagonal movement isn't faster
         if (ix !== 0 && iy !== 0) {
           const inv = 1 / Math.SQRT2;
           ix *= inv;
           iy *= inv;
         }
 
-        boat.vx += ix * boat.accel * dt;
-        boat.vy += iy * boat.accel * dt;
+        const accel = boost ? boat.boostAccel : boat.accel;
+        const maxSpeed = boost ? boat.boostSpeed : boat.maxSpeed;
 
-        // Water drag
-        const drag = Math.exp(-3.8 * dt);
+        if (ix !== 0 || iy !== 0) {
+          boat.vx += ix * accel * dt;
+          boat.vy += iy * accel * dt;
+        } else {
+          // Slightly stronger damping when coasting to a stop for crisp responsiveness
+          const stopDrag = Math.exp(-boat.drag * 1.25 * dt);
+          boat.vx *= stopDrag;
+          boat.vy *= stopDrag;
+        }
+
+        // Continuous water drag
+        const drag = Math.exp(-boat.drag * dt);
         boat.vx *= drag;
         boat.vy *= drag;
 
-        // Clamp max speed
-        const speed = Math.hypot(boat.vx, boat.vy);
-        if (speed > boat.maxSpeed) {
-          boat.vx = (boat.vx / speed) * boat.maxSpeed;
-          boat.vy = (boat.vy / speed) * boat.maxSpeed;
+        // Clamp max speed smoothly
+        let speed = Math.hypot(boat.vx, boat.vy);
+        if (speed > maxSpeed) {
+          const scale = maxSpeed / speed;
+          boat.vx *= scale;
+          boat.vy *= scale;
+          speed = maxSpeed;
+        } else if (speed < 2 && ix === 0 && iy === 0) {
+          boat.vx = 0;
+          boat.vy = 0;
+          speed = 0;
         }
 
         boat.x += boat.vx * dt;
         boat.y += boat.vy * dt;
 
-        // Keep boat inside screen bounds
-        const pad = 32;
-        if (boat.x < pad) { boat.x = pad; boat.vx = 0; }
-        if (boat.x > width - pad) { boat.x = width - pad; boat.vx = 0; }
-        if (boat.y < pad) { boat.y = pad; boat.vy = 0; }
-        if (boat.y > height - pad) { boat.y = height - pad; boat.vy = 0; }
+        // Keep boat strictly inside viewport boundaries (sliding cleanly along edges)
+        const minX = boat.radius;
+        const maxX = Math.max(minX, width - boat.radius);
+        const minY = boat.radius;
+        const maxY = Math.max(minY, height - boat.radius);
+
+        if (boat.x < minX) { boat.x = minX; if (boat.vx < 0) boat.vx = 0; }
+        if (boat.x > maxX) { boat.x = maxX; if (boat.vx > 0) boat.vx = 0; }
+        if (boat.y < minY) { boat.y = minY; if (boat.vy < 0) boat.vy = 0; }
+        if (boat.y > maxY) { boat.y = maxY; if (boat.vy > 0) boat.vy = 0; }
 
         // Smooth rotation toward movement direction
-        if (speed > 15) {
+        if (speed > 12) {
           const target = Math.atan2(boat.vy, boat.vx);
           let diff = target - boat.angle;
           while (diff > Math.PI) diff -= Math.PI * 2;
           while (diff < -Math.PI) diff += Math.PI * 2;
-          boat.angle += diff * Math.min(1, 10 * dt);
+          boat.angle += diff * Math.min(1, 12 * dt);
         }
 
         // Spawn wake ripples while moving
         boat.wakeTimer -= dt;
-        if (speed > 20 && boat.wakeTimer <= 0) {
-          boat.wakeTimer = 0.075;
+        if (speed > 18 && boat.wakeTimer <= 0) {
+          boat.wakeTimer = boost ? 0.045 : 0.075;
           wake.push({
             x: boat.x - Math.cos(boat.angle) * 22,
             y: boat.y - Math.sin(boat.angle) * 22,
-            r: 8,
+            r: boost ? 10 : 8,
             life: 0.65,
             maxLife: 0.65,
           });
@@ -230,7 +262,7 @@
           if (w.life <= 0) wake.splice(i, 1);
         }
 
-        coordsEl.textContent = `Position: ${Math.round(boat.x)}, ${Math.round(boat.y)}`;
+        coordsEl.textContent = `Position: ${Math.round(boat.x)}, ${Math.round(boat.y)} • Speed: ${Math.round(speed)} px/s`;
       }
 
       function drawWater(t) {
