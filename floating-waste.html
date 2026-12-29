@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Floating Ocean Waste — HTML5 Canvas</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #042f4b;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      color: #e0f2fe;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: pointer;
+    }
+
+    .hud {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      background: rgba(4, 34, 56, 0.68);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(148, 226, 255, 0.3);
+      border-radius: 14px;
+      padding: 12px 16px;
+      font-size: 13px;
+      line-height: 1.5;
+      pointer-events: none;
+    }
+
+    .hud h1 {
+      font-size: 15px;
+      color: #fff;
+      margin-bottom: 4px;
+    }
+
+    .actions {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      display: flex;
+      gap: 8px;
+    }
+
+    button {
+      border: 1px solid rgba(148, 226, 255, 0.35);
+      background: rgba(4, 34, 56, 0.68);
+      color: #f0f9ff;
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.1s ease;
+    }
+
+    button:hover {
+      background: rgba(14, 70, 108, 0.85);
+      transform: translateY(-1px);
+    }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <h1>Floating Ocean Waste</h1>
+    <div>Click anywhere to drop random waste • Active: <b id="count">0</b></div>
+  </div>
+
+  <div class="actions">
+    <button id="spawn-btn">+ Spawn Wave</button>
+    <button id="clear-btn">Clear</button>
+  </div>
+
+  <canvas id="canvas"></canvas>
+
+  <script>
+    (() => {
+      const canvas = document.getElementById("canvas");
+      const ctx = canvas.getContext("2d");
+      const countEl = document.getElementById("count");
+
+      let width = window.innerWidth;
+      let height = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      function resize() {
+        width = window.innerWidth;
+        height = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      window.addEventListener("resize", resize);
+      resize();
+
+      const WASTE_TYPES = [
+        { kind: "bottle", label: "Bottle", radius: 18 },
+        { kind: "can", label: "Can", radius: 15 },
+        { kind: "bag", label: "Plastic Bag", radius: 19 },
+        { kind: "net", label: "Ghost Net", radius: 22 },
+        { kind: "barrel", label: "Oil Drum", radius: 21 },
+        { kind: "tire", label: "Tire", radius: 22 },
+      ];
+
+      let items = [];
+      let spawnTimer = 0;
+
+      function spawnWaste(x = null, y = null) {
+        const type = WASTE_TYPES[Math.floor(Math.random() * WASTE_TYPES.length)];
+        items.push({
+          ...type,
+          x: x ?? 40 + Math.random() * Math.max(80, width - 80),
+          y: y ?? -30,
+          vx: (Math.random() - 0.5) * 24,
+          vy: 12 + Math.random() * 20,
+          rot: Math.random() * Math.PI * 2,
+          rotSpeed: (Math.random() - 0.5) * 0.9,
+          bobPhase: Math.random() * Math.PI * 2,
+          bobSpeed: 1.8 + Math.random() * 1.4,
+        });
+        if (items.length > 48) items.shift();
+        countEl.textContent = String(items.length);
+      }
+
+      // Initial random spread
+      for (let i = 0; i < 16; i++) {
+        spawnWaste(
+          40 + Math.random() * Math.max(80, width - 80),
+          40 + Math.random() * Math.max(80, height - 80)
+        );
+      }
+
+      canvas.addEventListener("click", (e) => spawnWaste(e.clientX, e.clientY));
+      document.getElementById("spawn-btn").addEventListener("click", () => {
+        for (let i = 0; i < 6; i++) spawnWaste();
+      });
+      document.getElementById("clear-btn").addEventListener("click", () => {
+        items = [];
+        countEl.textContent = "0";
+      });
+
+      function drawWater(t) {
+        const grad = ctx.createLinearGradient(0, 0, 0, height);
+        grad.addColorStop(0, "#0b729c");
+        grad.addColorStop(0.5, "#074f74");
+        grad.addColorStop(1, "#042b44");
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, width, height);
+
+        ctx.strokeStyle = "rgba(186, 230, 253, 0.08)";
+        ctx.lineWidth = 2;
+        for (let y = 0; y < height + 60; y += 62) {
+          ctx.beginPath();
+          for (let x = 0; x <= width; x += 32) {
+            const wy = y + Math.sin(x * 0.013 + t * 1.2 + y * 0.025) * 8;
+            if (x === 0) ctx.moveTo(x, wy);
+            else ctx.lineTo(x, wy);
+          }
+          ctx.stroke();
+        }
+      }
+
+      function drawItem(w) {
+        ctx.save();
+        const bob = Math.sin(w.bobPhase) * 3;
+        ctx.translate(w.x, w.y + bob);
+        ctx.rotate(w.rot);
+
+        // Soft surface ripple around floating object
+        ctx.beginPath();
+        ctx.arc(0, 0, w.radius + 6 + Math.sin(w.bobPhase) * 2, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(224, 242, 254, 0.16)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        if (w.kind === "bottle") {
+          // Plastic bottle
+          ctx.fillStyle = "rgba(56, 189, 248, 0.85)";
+          ctx.strokeStyle = "#e0f2fe";
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.roundRect(-8, -13, 16, 26, 5);
+          ctx.fill();
+          ctx.stroke();
+          // Label
+          ctx.fillStyle = "#0284c7";
+          ctx.fillRect(-8, -3, 16, 8);
+          // Cap
+          ctx.fillStyle = "#ef4444";
+          ctx.fillRect(-4.5, -18, 9, 6);
+        } else if (w.kind === "can") {
+          // Soda can
+          ctx.fillStyle = "#cbd5e1";
+          ctx.strokeStyle = "#475569";
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.roundRect(-9, -12, 18, 24, 4);
+          ctx.fill();
+          ctx.stroke();
+          // Red stripe
+          ctx.fillStyle = "#ef4444";
+          ctx.fillRect(-8.5, -4, 17, 8);
+          // Metallic rims
+          ctx.fillStyle = "#f1f5f9";
+          ctx.fillRect(-8, -12, 16, 3);
+          ctx.fillRect(-8, 9, 16, 3);
+        } else if (w.kind === "bag") {
+          // Plastic bag
+          ctx.fillStyle = "rgba(241, 245, 249, 0.78)";
+          ctx.strokeStyle = "rgba(203, 213, 225, 0.9)";
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(-12, -8);
+          ctx.quadraticCurveTo(0, -16, 12, -8);
+          ctx.lineTo(15, 11);
+          ctx.quadraticCurveTo(0, 16, -15, 11);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          // Handles
+          ctx.beginPath();
+          ctx.arc(-6, -11, 4, Math.PI, 0);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(6, -11, 4, Math.PI, 0);
+          ctx.stroke();
+        } else if (w.kind === "net") {
+          // Ghost fishing net
+          ctx.strokeStyle = "#a3e635";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(0, 0, 16, 0, Math.PI * 2);
+          ctx.stroke();
+          for (let i = -10; i <= 10; i += 6.6) {
+            ctx.beginPath();
+            ctx.moveTo(i, -14);
+            ctx.lineTo(i, 14);
+            ctx.moveTo(-14, i);
+            ctx.lineTo(14, i);
+            ctx.stroke();
+          }
+        } else if (w.kind === "barrel") {
+          // Oil drum
+          ctx.fillStyle = "#fb923c";
+          ctx.strokeStyle = "#7c2d12";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.roundRect(-12, -16, 24, 32, 4);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = "#fed7aa";
+          ctx.fillRect(-11, -3.5, 22, 7);
+          ctx.fillStyle = "#9a3412";
+          ctx.fillRect(-11, -10, 22, 2);
+          ctx.fillRect(-11, 8, 22, 2);
+        } else {
+          // Rubber tire
+          ctx.fillStyle = "#1e293b";
+          ctx.strokeStyle = "#475569";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(0, 0, 18, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = "#06496b";
+          ctx.beginPath();
+          ctx.arc(0, 0, 8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.restore();
+      }
+
+      let last = performance.now();
+      function loop(now) {
+        const dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+        const t = now / 1000;
+
+        spawnTimer -= dt;
+        if (spawnTimer <= 0 && items.length < 30) {
+          spawnWaste();
+          spawnTimer = 1.4;
+        }
+
+        drawWater(t);
+
+        for (const w of items) {
+          w.x += w.vx * dt;
+          w.y += w.vy * dt;
+          w.rot += w.rotSpeed * dt;
+          w.bobPhase += w.bobSpeed * dt;
+
+          if (w.x < -30) w.x = width + 25;
+          if (w.x > width + 30) w.x = -25;
+          if (w.y > height + 35) {
+            w.y = -30;
+            w.x = 40 + Math.random() * Math.max(80, width - 80);
+          }
+
+          drawItem(w);
+        }
+
+        requestAnimationFrame(loop);
+      }
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
