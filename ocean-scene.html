@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2D Ocean Environment — HTML5 Canvas</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #022036;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .controls {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      display: flex;
+      gap: 8px;
+      z-index: 10;
+    }
+
+    .mood-btn {
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      background: rgba(6, 30, 50, 0.45);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      color: #f0f9ff;
+      padding: 7px 13px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s ease, transform 0.15s ease;
+    }
+
+    .mood-btn:hover {
+      background: rgba(14, 58, 92, 0.65);
+      transform: translateY(-1px);
+    }
+
+    .mood-btn.active {
+      background: rgba(255, 255, 255, 0.88);
+      color: #06283d;
+      border-color: transparent;
+    }
+
+    .caption {
+      position: fixed;
+      bottom: 14px;
+      left: 16px;
+      color: rgba(224, 242, 254, 0.8);
+      font-size: 12px;
+      letter-spacing: 0.04em;
+      pointer-events: none;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+    }
+  </style>
+</head>
+<body>
+  <div class="controls">
+    <button class="mood-btn active" data-mood="day">Day</button>
+    <button class="mood-btn" data-mood="sunset">Sunset</button>
+    <button class="mood-btn" data-mood="night">Night</button>
+  </div>
+  <div class="caption">2D Ocean Environment • HTML5 Canvas</div>
+  <canvas id="scene"></canvas>
+
+  <script>
+    (() => {
+      const canvas = document.getElementById("scene");
+      const ctx = canvas.getContext("2d");
+
+      let width = window.innerWidth;
+      let height = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      function resize() {
+        width = window.innerWidth;
+        height = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        initSeabed();
+      }
+
+      const MOODS = {
+        day: {
+          skyTop: "#1e90ff",
+          skyMid: "#7ec8ff",
+          skyBottom: "#e0f7ff",
+          sunColor: "#fff8c6",
+          sunGlow: "rgba(255, 244, 180, 0.45)",
+          cloudColor: "rgba(255, 255, 255, 0.86)",
+          birdColor: "rgba(22, 50, 78, 0.72)",
+          rayColor: "rgba(210, 250, 255, 0.14)",
+          waterTop: "rgba(18, 174, 210, 0.82)",
+          waterMid: "#0a6d94",
+          waterDeep: "#032742",
+          waveBack: "rgba(22, 160, 200, 0.72)",
+          waveFront: "rgba(8, 122, 162, 0.88)",
+          foam: "rgba(240, 252, 255, 0.78)",
+          sandTop: "#d4b483",
+          sandBottom: "#8f6f47",
+          showStars: false,
+        },
+        sunset: {
+          skyTop: "#2b235a",
+          skyMid: "#c85a6f",
+          skyBottom: "#ffbd73",
+          sunColor: "#ffd194",
+          sunGlow: "rgba(255, 160, 90, 0.5)",
+          cloudColor: "rgba(255, 206, 178, 0.72)",
+          birdColor: "rgba(45, 20, 42, 0.78)",
+          rayColor: "rgba(255, 205, 150, 0.12)",
+          waterTop: "rgba(110, 88, 140, 0.84)",
+          waterMid: "#1b456d",
+          waterDeep: "#071a30",
+          waveBack: "rgba(176, 98, 128, 0.68)",
+          waveFront: "rgba(28, 68, 108, 0.9)",
+          foam: "rgba(255, 224, 198, 0.68)",
+          sandTop: "#9a7a63",
+          sandBottom: "#513a2e",
+          showStars: true,
+        },
+        night: {
+          skyTop: "#040b1d",
+          skyMid: "#0b2244",
+          skyBottom: "#173d68",
+          sunColor: "#e6f2ff",
+          sunGlow: "rgba(180, 215, 255, 0.35)",
+          cloudColor: "rgba(65, 98, 138, 0.38)",
+          birdColor: "rgba(16, 30, 50, 0.5)",
+          rayColor: "rgba(160, 210, 255, 0.08)",
+          waterTop: "rgba(12, 68, 108, 0.85)",
+          waterMid: "#062c4d",
+          waterDeep: "#021020",
+          waveBack: "rgba(16, 66, 106, 0.76)",
+          waveFront: "rgba(6, 40, 70, 0.92)",
+          foam: "rgba(180, 220, 255, 0.42)",
+          sandTop: "#3c505e",
+          sandBottom: "#1c2832",
+          showStars: true,
+        },
+      };
+
+      let currentMood = "day";
+      document.querySelectorAll(".mood-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll(".mood-btn").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          currentMood = btn.dataset.mood;
+        });
+      });
+
+      // Scene entities
+      const stars = Array.from({ length: 85 }, () => ({
+        x: Math.random(),
+        y: Math.random() * 0.36,
+        r: 0.7 + Math.random() * 1.6,
+        phase: Math.random() * Math.PI * 2,
+      }));
+
+      const clouds = Array.from({ length: 7 }, (_, i) => ({
+        x: (i / 7) * 1.2 - 0.1,
+        y: 0.07 + Math.random() * 0.2,
+        scale: 0.7 + Math.random() * 0.8,
+        speed: 0.006 + Math.random() * 0.008,
+      }));
+
+      const birds = Array.from({ length: 5 }, (_, i) => ({
+        x: Math.random(),
+        y: 0.12 + Math.random() * 0.18,
+        speed: 0.025 + Math.random() * 0.02,
+        phase: i * 1.4,
+        scale: 0.7 + Math.random() * 0.5,
+      }));
+
+      const bubbles = Array.from({ length: 42 }, () => ({
+        x: Math.random(),
+        y: 0.45 + Math.random() * 0.55,
+        r: 1.5 + Math.random() * 4.5,
+        speed: 0.03 + Math.random() * 0.06,
+        wobble: Math.random() * Math.PI * 2,
+      }));
+
+      const fish = Array.from({ length: 16 }, (_, i) => {
+        const dir = i % 2 === 0 ? 1 : -1;
+        const colors = ["#ff9f43", "#ffd166", "#5eead4", "#f472b6", "#38bdf8"];
+        return {
+          x: Math.random(),
+          y: 0.5 + Math.random() * 0.36,
+          dir,
+          speed: (0.022 + Math.random() * 0.032) * dir,
+          size: 7 + Math.random() * 9,
+          color: colors[i % colors.length],
+          phase: Math.random() * Math.PI * 2,
+        };
+      });
+
+      let kelps = [];
+      let corals = [];
+      let rocks = [];
+
+      function initSeabed() {
+        const horizon = height * 0.4;
+        kelps = [];
+        const kelpCount = Math.max(10, Math.floor(width / 90));
+        for (let i = 0; i < kelpCount; i++) {
+          kelps.push({
+            x: (i / kelpCount) * width + Math.random() * 60,
+            height: height * (0.14 + Math.random() * 0.18),
+            segments: 7,
+            phase: Math.random() * Math.PI * 2,
+            hue: 140 + Math.random() * 28,
+            width: 6 + Math.random() * 5,
+          });
+        }
+
+        corals = [];
+        const coralColors = ["#ff6b81", "#ff9f43", "#c084fc", "#f472b6", "#fb7185"];
+        const coralCount = Math.max(8, Math.floor(width / 130));
+        for (let i = 0; i < coralCount; i++) {
+          corals.push({
+            x: 40 + (i / coralCount) * (width - 80) + (Math.random() - 0.5) * 40,
+            scale: 0.7 + Math.random() * 0.75,
+            color: coralColors[i % coralColors.length],
+            branches: 3 + (i % 3),
+          });
+        }
+
+        rocks = [];
+        const rockCount = Math.max(6, Math.floor(width / 170));
+        for (let i = 0; i < rockCount; i++) {
+          rocks.push({
+            x: (i / rockCount) * width + Math.random() * 70,
+            rx: 28 + Math.random() * 44,
+            ry: 14 + Math.random() * 18,
+          });
+        }
+
+        // Prevent unused warning
+        void horizon;
+      }
+
+      window.addEventListener("resize", resize);
+      resize();
+
+      function waveY(x, base, amp, freq, speed, t, offset = 0) {
+        return (
+          base +
+          Math.sin(x * freq + t * speed + offset) * amp +
+          Math.sin(x * freq * 0.45 - t * speed * 0.7 + offset) * (amp * 0.45)
+        );
+      }
+
+      function drawSky(m, t, horizon) {
+        const skyGrad = ctx.createLinearGradient(0, 0, 0, horizon);
+        skyGrad.addColorStop(0, m.skyTop);
+        skyGrad.addColorStop(0.6, m.skyMid);
+        skyGrad.addColorStop(1, m.skyBottom);
+        ctx.fillStyle = skyGrad;
+        ctx.fillRect(0, 0, width, horizon + 12);
+
+        // Stars for sunset/night
+        if (m.showStars) {
+          for (const s of stars) {
+            const twinkle = 0.45 + 0.55 * Math.sin(t * 1.8 + s.phase);
+            ctx.fillStyle = `rgba(255, 255, 255, ${twinkle * (currentMood === "night" ? 0.9 : 0.4)})`;
+            ctx.beginPath();
+            ctx.arc(s.x * width, s.y * height, s.r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // Sun / Moon
+        const sunX = width * 0.72;
+        const sunY = currentMood === "sunset" ? horizon - 28 : height * 0.16;
+        const glow = ctx.createRadialGradient(sunX, sunY, 12, sunX, sunY, 145);
+        glow.addColorStop(0, m.sunGlow);
+        glow.addColorStop(1, "rgba(255, 255, 255, 0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(sunX, sunY, 145, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = m.sunColor;
+        ctx.beginPath();
+        ctx.arc(sunX, sunY, currentMood === "night" ? 30 : 38, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Clouds
+        ctx.fillStyle = m.cloudColor;
+        for (const c of clouds) {
+          const cx = ((c.x + t * c.speed) % 1.3 - 0.15) * width;
+          const cy = c.y * height;
+          const s = c.scale * 34;
+          ctx.beginPath();
+          ctx.arc(cx, cy, s, 0, Math.PI * 2);
+          ctx.arc(cx + s * 0.85, cy + s * 0.12, s * 0.78, 0, Math.PI * 2);
+          ctx.arc(cx - s * 0.85, cy + s * 0.18, s * 0.72, 0, Math.PI * 2);
+          ctx.arc(cx + s * 0.3, cy - s * 0.38, s * 0.68, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Seagulls
+        ctx.strokeStyle = m.birdColor;
+        ctx.lineWidth = 2;
+        for (const b of birds) {
+          const bx = ((b.x + t * b.speed) % 1.2 - 0.1) * width;
+          const by = b.y * height + Math.sin(t * 2 + b.phase) * 6;
+          const flap = Math.sin(t * 6 + b.phase) * 5 * b.scale;
+          const w = 12 * b.scale;
+          ctx.beginPath();
+          ctx.moveTo(bx - w, by + flap);
+          ctx.quadraticCurveTo(bx - w * 0.4, by - 6 * b.scale, bx, by);
+          ctx.quadraticCurveTo(bx + w * 0.4, by - 6 * b.scale, bx + w, by + flap);
+          ctx.stroke();
+        }
+      }
+
+      function drawUnderwater(m, t, horizon) {
+        const waterGrad = ctx.createLinearGradient(0, horizon, 0, height);
+        waterGrad.addColorStop(0, m.waterTop);
+        waterGrad.addColorStop(0.45, m.waterMid);
+        waterGrad.addColorStop(1, m.waterDeep);
+        ctx.fillStyle = waterGrad;
+        ctx.fillRect(0, horizon, width, height - horizon);
+
+        // Volumetric sunbeams / god rays
+        ctx.save();
+        for (let i = 0; i < 6; i++) {
+          const rx = width * (0.12 + i * 0.16) + Math.sin(t * 0.35 + i) * 35;
+          const spread = 55 + (i % 2) * 30;
+          const rayGrad = ctx.createLinearGradient(rx, horizon, rx - 90, height);
+          rayGrad.addColorStop(0, m.rayColor);
+          rayGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
+          ctx.fillStyle = rayGrad;
+          ctx.beginPath();
+          ctx.moveTo(rx - 22, horizon);
+          ctx.lineTo(rx + 28, horizon);
+          ctx.lineTo(rx - 140 + spread, height);
+          ctx.lineTo(rx - 210, height);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+
+        // Sandy seabed
+        const seabedBase = height - 46;
+        const sandGrad = ctx.createLinearGradient(0, seabedBase - 30, 0, height);
+        sandGrad.addColorStop(0, m.sandTop);
+        sandGrad.addColorStop(1, m.sandBottom);
+        ctx.fillStyle = sandGrad;
+        ctx.beginPath();
+        ctx.moveTo(0, height);
+        for (let x = 0; x <= width; x += 30) {
+          const sy = seabedBase + Math.sin(x * 0.008) * 14 + Math.cos(x * 0.02) * 5;
+          ctx.lineTo(x, sy);
+        }
+        ctx.lineTo(width, height);
+        ctx.closePath();
+        ctx.fill();
+
+        // Rocks
+        ctx.fillStyle = "rgba(30, 52, 66, 0.72)";
+        for (const r of rocks) {
+          const ry = seabedBase + Math.sin(r.x * 0.008) * 14 + 4;
+          ctx.beginPath();
+          ctx.ellipse(r.x, ry, r.rx, r.ry, 0, Math.PI, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Corals
+        for (const c of corals) {
+          const cy = seabedBase + Math.sin(c.x * 0.008) * 14 + 4;
+          ctx.save();
+          ctx.translate(c.x, cy);
+          ctx.scale(c.scale, c.scale);
+          ctx.strokeStyle = c.color;
+          ctx.lineCap = "round";
+          ctx.lineWidth = 7;
+          for (let b = 0; b < c.branches; b++) {
+            const angle = -Math.PI / 2 + (b - (c.branches - 1) / 2) * 0.42;
+            const len = 34 + (b % 2) * 14;
+            const sway = Math.sin(t * 1.4 + c.x + b) * 3;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.quadraticCurveTo(Math.cos(angle) * len * 0.5 + sway, Math.sin(angle) * len * 0.5, Math.cos(angle) * len + sway, Math.sin(angle) * len);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        // Swaying kelp
+        for (const k of kelps) {
+          const baseY = seabedBase + Math.sin(k.x * 0.008) * 14 + 6;
+          ctx.strokeStyle = `hsla(${k.hue}, 58%, 34%, 0.85)`;
+          ctx.lineWidth = k.width;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(k.x, baseY);
+          const segH = k.height / k.segments;
+          for (let s = 1; s <= k.segments; s++) {
+            const ratio = s / k.segments;
+            const sway = Math.sin(t * 1.5 + k.phase + s * 0.55) * (20 * ratio);
+            ctx.lineTo(k.x + sway, baseY - s * segH);
+          }
+          ctx.stroke();
+        }
+
+        // Fish school
+        for (const f of fish) {
+          const fx = ((f.x + t * f.speed + 10) % 1.2 - 0.1) * width;
+          const fy = f.y * height + Math.sin(t * 2.2 + f.phase) * 10;
+          ctx.save();
+          ctx.translate(fx, fy);
+          ctx.scale(f.dir, 1);
+
+          // Tail
+          const tailWag = Math.sin(t * 10 + f.phase) * 3;
+          ctx.fillStyle = f.color;
+          ctx.beginPath();
+          ctx.moveTo(-f.size * 0.8, 0);
+          ctx.lineTo(-f.size * 1.6, -f.size * 0.55 + tailWag);
+          ctx.lineTo(-f.size * 1.6, f.size * 0.55 + tailWag);
+          ctx.closePath();
+          ctx.fill();
+
+          // Body
+          ctx.beginPath();
+          ctx.ellipse(0, 0, f.size, f.size * 0.52, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Eye
+          ctx.fillStyle = "#082032";
+          ctx.beginPath();
+          ctx.arc(f.size * 0.45, -f.size * 0.12, f.size * 0.14, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Rising bubbles
+        for (const b of bubbles) {
+          const by = horizon + 12 + ((b.y - horizon / height - t * b.speed + 10) % (1 - horizon / height)) * height;
+          const bx = b.x * width + Math.sin(t * 2 + b.wobble) * 10;
+          ctx.beginPath();
+          ctx.arc(bx, by, b.r, 0, Math.PI * 2);
+          ctx.strokeStyle = "rgba(220, 248, 255, 0.48)";
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+          ctx.fillStyle = "rgba(220, 248, 255, 0.14)";
+          ctx.fill();
+        }
+      }
+
+      function drawWaves(m, t, horizon) {
+        // Back wave layer
+        ctx.fillStyle = m.waveBack;
+        ctx.beginPath();
+        ctx.moveTo(0, horizon + 45);
+        for (let x = 0; x <= width; x += 18) {
+          ctx.lineTo(x, waveY(x, horizon - 4, 10, 0.011, 1.15, t, 1.5));
+        }
+        ctx.lineTo(width, horizon + 45);
+        ctx.closePath();
+        ctx.fill();
+
+        // Front wave layer + foam crest
+        ctx.beginPath();
+        for (let x = 0; x <= width; x += 16) {
+          const y = waveY(x, horizon + 6, 13, 0.014, 1.55, t, 0);
+          if (x === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = m.foam;
+        ctx.lineWidth = 4;
+        ctx.stroke();
+
+        ctx.lineTo(width, horizon + 48);
+        ctx.lineTo(0, horizon + 48);
+        ctx.closePath();
+        ctx.fillStyle = m.waveFront;
+        ctx.fill();
+      }
+
+      let start = performance.now();
+      function frame(now) {
+        const t = (now - start) / 1000;
+        const m = MOODS[currentMood];
+        const horizon = height * 0.4;
+
+        ctx.clearRect(0, 0, width, height);
+        drawSky(m, t, horizon);
+        drawUnderwater(m, t, horizon);
+        drawWaves(m, t, horizon);
+
+        requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>
