@@ -258,10 +258,13 @@
     let x = margin + Math.random() * Math.max(100, width - margin * 2);
     let y = margin + Math.random() * Math.max(100, height - margin * 2);
 
-    // Keep away from immediate boat spawn position
-    if (Math.hypot(x - player.x, y - player.y) < 110) {
-      x = (player.x + width * 0.5) % width;
-      y = (player.y + height * 0.4) % height;
+    // Keep away from immediate boat spawn position and obstacles
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const tooCloseToBoat = Math.hypot(x - player.x, y - player.y) < 110;
+      const insideObstacle = obstacles.some((o) => Math.hypot(x - o.x, y - o.y) < o.radius + type.radius + 14);
+      if (!tooCloseToBoat && !insideObstacle) break;
+      x = margin + Math.random() * Math.max(100, width - margin * 2);
+      y = margin + Math.random() * Math.max(100, height - margin * 2);
     }
 
     wastes.push({
@@ -647,6 +650,20 @@
         w.x = 40 + Math.random() * Math.max(100, width - 80);
       }
 
+      // Prevent floating waste from overlapping obstacles
+      for (const o of obstacles) {
+        const dx = w.x - o.x;
+        const dy = w.y - o.y;
+        const dist = Math.hypot(dx, dy);
+        const minDist = w.radius + o.radius + 4;
+        if (dist > 0 && dist < minDist) {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          w.x = o.x + nx * minDist;
+          w.y = o.y + ny * minDist;
+        }
+      }
+
       const dist = Math.hypot(w.x - player.x, w.y - player.y);
       if (dist < w.radius + player.radius + 6) {
         combo += 1;
@@ -715,6 +732,21 @@
       if (a.x < -80 || a.x > width + 80 || a.y < -80 || a.y > height + 80) {
         wildlife.splice(i, 1);
         continue;
+      }
+
+      // Prevent wildlife from clipping through obstacles
+      for (const o of obstacles) {
+        const dx = a.x - o.x;
+        const dy = a.y - o.y;
+        const dist = Math.hypot(dx, dy);
+        const minDist = a.radius + o.radius + 6;
+        if (dist > 0 && dist < minDist) {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          a.x = o.x + nx * minDist;
+          a.y = o.y + ny * minDist;
+          a.targetAngle = Math.atan2(ny, nx);
+        }
       }
 
       if (player.invuln <= 0) {
