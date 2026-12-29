@@ -161,6 +161,12 @@
     keys.clear();
     pointer.active = false;
   });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      keys.clear();
+      pointer.active = false;
+    }
+  });
 
   canvas.addEventListener("pointerdown", (e) => {
     if (state !== "playing") return;
@@ -237,10 +243,11 @@
   }
 
   const WASTE_TYPES = [
-    { kind: "bottle", points: 10, radius: 16, weight: 40 },
-    { kind: "bag", points: 15, radius: 17, weight: 28 },
-    { kind: "net", points: 25, radius: 20, weight: 20 },
+    { kind: "bottle", points: 10, radius: 16, weight: 38 },
+    { kind: "bag", points: 15, radius: 17, weight: 26 },
+    { kind: "net", points: 25, radius: 20, weight: 19 },
     { kind: "barrel", points: 40, radius: 19, weight: 12 },
+    { kind: "crate", points: 60, radius: 19, weight: 5 },
   ];
 
   const WILD_TYPES = [
@@ -745,9 +752,15 @@
         const gained = w.points * mult;
         score += gained;
         collectedCount += 1;
-        player.boost = Math.min(100, player.boost + 6);
-        addParticles(w.x, w.y, "#6ee7b7", 10, 120);
-        addPopup(w.x, w.y - 10, `+${gained}${mult > 1 ? ` x${mult}` : ""}`, mult >= 3 ? "#fbbf24" : "#6ee7b7");
+        player.boost = Math.min(100, player.boost + (w.kind === "crate" ? 35 : 6));
+        if (w.kind === "crate") {
+          timeRemaining += 5;
+          addParticles(w.x, w.y, "#fbbf24", 16, 150);
+          addPopup(w.x, w.y - 10, `+${gained} • +5s BONUS!`, "#fbbf24");
+        } else {
+          addParticles(w.x, w.y, "#6ee7b7", 10, 120);
+          addPopup(w.x, w.y - 10, `+${gained}${mult > 1 ? ` x${mult}` : ""}`, mult >= 3 ? "#fbbf24" : "#6ee7b7");
+        }
         playPickupSound(combo);
         wastes.splice(i, 1);
 
@@ -976,6 +989,22 @@
         ctx.lineTo(12, i);
         ctx.stroke();
       }
+    } else if (w.kind === "crate") {
+      // Rare Golden Supply Crate (+60 pts, +5s time, boost refill)
+      ctx.fillStyle = "#f59e0b";
+      ctx.strokeStyle = "#fef3c7";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-12, -12, 24, 24, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = "#78350f";
+      ctx.beginPath();
+      ctx.moveTo(-12, 0);
+      ctx.lineTo(12, 0);
+      ctx.moveTo(0, -12);
+      ctx.lineTo(0, 12);
+      ctx.stroke();
     } else {
       // Oil barrel
       ctx.fillStyle = "#fb923c";
