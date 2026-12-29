@@ -31,6 +31,9 @@
   const finalHighscoreEl = document.getElementById("final-highscore");
   const finalWasteEl = document.getElementById("final-waste");
   const finalWaveEl = document.getElementById("final-wave");
+  const endBadgeEl = document.getElementById("end-badge");
+  const endTitleEl = document.getElementById("end-title");
+  const endMessageEl = document.getElementById("end-message");
 
   // Audio (procedural Web Audio API)
   let audioCtx = null;
@@ -74,6 +77,12 @@
   function playGameOverSound() {
     playTone(300, 0.22, "triangle", 0.09, 220);
     setTimeout(() => playTone(210, 0.38, "triangle", 0.09, 120), 180);
+  }
+
+  function playWinSound() {
+    playTone(523, 0.14, "triangle", 0.09, 659);
+    setTimeout(() => playTone(659, 0.16, "triangle", 0.09, 784), 140);
+    setTimeout(() => playTone(784, 0.32, "triangle", 0.1, 1046), 300);
   }
 
   // Canvas sizing
@@ -449,9 +458,24 @@
     }
   }
 
-  function endGame() {
+  function endGame(didWin = false, reason = "time") {
     state = "gameover";
-    playGameOverSound();
+    if (didWin) {
+      playWinSound();
+      endBadgeEl.textContent = "VICTORY";
+      endBadgeEl.classList.remove("danger");
+      endTitleEl.textContent = "Ocean Restored!";
+      endMessageEl.textContent = "You completed both Level 1 and Level 2 cleanup objectives while protecting marine life.";
+    } else {
+      playGameOverSound();
+      endBadgeEl.textContent = "GAME OVER";
+      endBadgeEl.classList.add("danger");
+      endTitleEl.textContent = "Mission Failed";
+      endMessageEl.textContent =
+        reason === "health"
+          ? "Your health reached zero. Avoid marine wildlife and try again!"
+          : "Time ran out before the cleanup objective was complete.";
+    }
     if (score > highScore) {
       highScore = score;
       localStorage.setItem(HIGHSCORE_KEY, String(highScore));
@@ -496,7 +520,7 @@
     if (timeRemaining <= 0) {
       timeRemaining = 0;
       updateHUD();
-      endGame();
+      endGame(false, "time");
       return;
     }
 
@@ -720,7 +744,10 @@
           if (w.kind === "barrel" && l2Barrels < L2_BARREL_GOAL) l2Barrels += 1;
           if (l2Bottles >= L2_BOTTLE_GOAL && l2Barrels >= L2_BARREL_GOAL) {
             tutorialStep = 0;
-            addPopup(player.x, player.y - 30, "LEVEL 2 COMPLETE!", "#6ee7b7");
+            score += 100;
+            updateHUD();
+            endGame(true);
+            return;
           }
         }
       }
@@ -788,7 +815,7 @@
 
           if (lives <= 0) {
             updateHUD();
-            endGame();
+            endGame(false, "health");
             return;
           }
         }

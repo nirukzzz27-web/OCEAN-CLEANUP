@@ -105,11 +105,12 @@
       </div>
     </div>
 
-    <!-- Game Over Overlay -->
+    <!-- Game Over / Victory Overlay -->
     <div id="gameover-screen" class="overlay hidden">
       <div class="panel compact">
-        <div class="badge danger">SHIFT OVER</div>
-        <h2>Cleanup Complete</h2>
+        <div id="end-badge" class="badge danger">GAME OVER</div>
+        <h2 id="end-title">Cleanup Complete</h2>
+        <p id="end-message" class="subtitle"></p>
         <div class="stats-grid">
           <div class="stat-box">
             <span class="label">SCORE</span>
