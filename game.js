@@ -15,7 +15,10 @@
   const tutorialStepEl = document.getElementById("tutorial-step");
   const tutorialTextEl = document.getElementById("tutorial-text");
   const muteBtn = document.getElementById("mute-btn");
+  const hudRestartBtn = document.getElementById("hud-restart-btn");
   const pauseBtn = document.getElementById("pause-btn");
+  const selectL1Btn = document.getElementById("select-l1-btn");
+  const selectL2Btn = document.getElementById("select-l2-btn");
 
   const startScreen = document.getElementById("start-screen");
   const pauseScreen = document.getElementById("pause-screen");
@@ -117,6 +120,7 @@
   const ROUND_DURATION = 90;
   let timeRemaining = ROUND_DURATION;
   let tutorialStep = 1; // 1: L1 Step 1, 2: L1 Step 2, 3: L2 dual targets, 0: done
+  let selectedLevel = 1;
   let tutorialCollected = 0;
   let l2Bottles = 0;
   let l2Barrels = 0;
@@ -402,7 +406,7 @@
     wave = 1;
     lives = 3;
     timeRemaining = ROUND_DURATION;
-    tutorialStep = 1;
+    tutorialStep = selectedLevel === 2 && level2Unlocked ? 3 : 1;
     tutorialCollected = 0;
     l2Bottles = 0;
     l2Barrels = 0;
@@ -432,9 +436,16 @@
     wakeRings = [];
     popups = [];
 
-    spawnObstacles();
-    for (let i = 0; i < 6; i++) spawnWaste();
-    // Level 1 Step 1 starts with calm water (no wildlife until Step 2)
+    if (tutorialStep === 3) {
+      spawnObstacles(5, 1.35);
+      for (let i = 0; i < 10; i++) spawnWaste();
+      spawnWildlife();
+      spawnWildlife();
+    } else {
+      spawnObstacles(3, 1);
+      for (let i = 0; i < 6; i++) spawnWaste();
+      // Level 1 Step 1 starts with calm water (no wildlife until Step 2)
+    }
     updateHUD();
   }
 
@@ -488,9 +499,30 @@
     gameoverScreen.classList.remove("hidden");
   }
 
+  function updateLevelButtons() {
+    selectL1Btn.classList.toggle("active", selectedLevel === 1);
+    selectL2Btn.classList.toggle("active", selectedLevel === 2);
+    selectL2Btn.disabled = !level2Unlocked;
+    selectL2Btn.textContent = level2Unlocked ? "Level 2 • Dual Targets" : "Level 2 • Dual Targets 🔒";
+  }
+
+  selectL1Btn.addEventListener("click", () => {
+    selectedLevel = 1;
+    updateLevelButtons();
+  });
+
+  selectL2Btn.addEventListener("click", () => {
+    if (!level2Unlocked) return;
+    selectedLevel = 2;
+    updateLevelButtons();
+  });
+
+  updateLevelButtons();
+
   // UI Listeners
   startBtn.addEventListener("click", startGame);
   restartBtn.addEventListener("click", startGame);
+  hudRestartBtn.addEventListener("click", startGame);
   restartFromPauseBtn.addEventListener("click", startGame);
   resumeBtn.addEventListener("click", togglePause);
   pauseBtn.addEventListener("click", togglePause);

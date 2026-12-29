@@ -46,6 +46,7 @@
           <span id="lives-display">❤️❤️❤️</span>
         </div>
         <button id="mute-btn" class="icon-btn" title="Toggle Sound" aria-label="Toggle Sound">🔊</button>
+        <button id="hud-restart-btn" class="icon-btn" title="Restart" aria-label="Restart">🔄</button>
         <button id="pause-btn" class="icon-btn" title="Pause" aria-label="Pause">⏸️</button>
       </div>
     </div>
@@ -86,6 +87,11 @@
           <span><kbd>WASD</kbd> / <kbd>Arrows</kbd> Move</span>
           <span><kbd>Space</kbd> Boost</span>
           <span><kbd>P</kbd> Pause</span>
+        </div>
+
+        <div class="level-select" role="group" aria-label="Select Level">
+          <button id="select-l1-btn" class="level-btn active" type="button">Level 1 • Guided</button>
+          <button id="select-l2-btn" class="level-btn" type="button">Level 2 • Dual Targets 🔒</button>
         </div>
 
         <button id="start-btn" class="primary-btn">Start Cleanup</button>
