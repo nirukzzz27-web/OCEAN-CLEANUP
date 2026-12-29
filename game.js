@@ -105,8 +105,12 @@
   let lives = 3;
   const ROUND_DURATION = 90;
   let timeRemaining = ROUND_DURATION;
-  let tutorialStep = 1; // 1: collect 3 waste, 2: avoid wildlife + collect 4 more, 0: done
+  let tutorialStep = 1; // 1: L1 Step 1, 2: L1 Step 2, 3: L2 dual targets, 0: done
   let tutorialCollected = 0;
+  let l2Bottles = 0;
+  let l2Barrels = 0;
+  const L2_BOTTLE_GOAL = 4;
+  const L2_BARREL_GOAL = 3;
   let combo = 0;
   let comboTimer = 0;
   let elapsed = 0;
@@ -363,6 +367,10 @@
       tutorialBanner.classList.remove("hidden");
       tutorialStepEl.textContent = "LEVEL 1 • STEP 2 / 2";
       tutorialTextEl.textContent = `Avoid marine wildlife & collect 4 more waste items (${tutorialCollected}/4)`;
+    } else if (state === "playing" && tutorialStep === 3) {
+      tutorialBanner.classList.remove("hidden");
+      tutorialStepEl.textContent = "LEVEL 2 • DUAL TARGETS";
+      tutorialTextEl.textContent = `Bottles: ${l2Bottles}/${L2_BOTTLE_GOAL}  •  Oil Drums: ${l2Barrels}/${L2_BARREL_GOAL} — Avoid hazards!`;
     } else {
       tutorialBanner.classList.add("hidden");
     }
@@ -376,6 +384,8 @@
     timeRemaining = ROUND_DURATION;
     tutorialStep = 1;
     tutorialCollected = 0;
+    l2Bottles = 0;
+    l2Barrels = 0;
     combo = 0;
     comboTimer = 0;
     elapsed = 0;
@@ -593,16 +603,17 @@
 
     // Spawning
     spawnWasteTimer -= dt;
-    if (spawnWasteTimer <= 0 && wastes.length < 14 + Math.min(wave, 6)) {
+    const maxWaste = tutorialStep === 3 ? 20 : 14 + Math.min(wave, 6);
+    if (spawnWasteTimer <= 0 && wastes.length < maxWaste) {
       spawnWaste();
-      spawnWasteTimer = Math.max(0.65, 1.45 - wave * 0.08);
+      spawnWasteTimer = tutorialStep === 3 ? 0.55 : Math.max(0.65, 1.45 - wave * 0.08);
     }
 
     spawnWildTimer -= dt;
-    const maxWild = tutorialStep === 1 ? 0 : tutorialStep === 2 ? 2 : Math.min(10, 3 + Math.floor(wave * 0.9));
+    const maxWild = tutorialStep === 1 ? 0 : tutorialStep === 2 ? 2 : tutorialStep === 3 ? 6 : Math.min(10, 3 + Math.floor(wave * 0.9));
     if (tutorialStep !== 1 && spawnWildTimer <= 0 && wildlife.length < maxWild) {
       spawnWildlife();
-      spawnWildTimer = Math.max(1.1, 2.7 - wave * 0.16);
+      spawnWildTimer = tutorialStep === 3 ? 1.5 : Math.max(1.1, 2.7 - wave * 0.16);
     }
 
     // Update waste & check collection
@@ -635,7 +646,7 @@
         playPickupSound(combo);
         wastes.splice(i, 1);
 
-        // Advance Level 1 two-step guide
+        // Advance Level 1 -> Level 2 dual-target progression
         if (tutorialStep === 1) {
           tutorialCollected += 1;
           if (tutorialCollected >= 3) {
@@ -647,8 +658,19 @@
         } else if (tutorialStep === 2) {
           tutorialCollected += 1;
           if (tutorialCollected >= 4) {
+            tutorialStep = 3;
+            l2Bottles = 0;
+            l2Barrels = 0;
+            for (let k = 0; k < 5; k++) spawnWaste();
+            spawnWildlife();
+            addPopup(player.x, player.y - 30, "LEVEL 2: DUAL TARGETS!", "#38bdf8");
+          }
+        } else if (tutorialStep === 3) {
+          if (w.kind === "bottle" && l2Bottles < L2_BOTTLE_GOAL) l2Bottles += 1;
+          if (w.kind === "barrel" && l2Barrels < L2_BARREL_GOAL) l2Barrels += 1;
+          if (l2Bottles >= L2_BOTTLE_GOAL && l2Barrels >= L2_BARREL_GOAL) {
             tutorialStep = 0;
-            addPopup(player.x, player.y - 30, "LEVEL 1 COMPLETE!", "#6ee7b7");
+            addPopup(player.x, player.y - 30, "LEVEL 2 COMPLETE!", "#6ee7b7");
           }
         }
       }
