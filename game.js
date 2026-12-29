@@ -207,6 +207,9 @@
         radius,
         angle: kind === "barrier" ? (Math.random() - 0.5) * 0.6 : 0,
         seed: Math.random() * Math.PI * 2,
+        vx: kind === "barrier" ? (Math.random() - 0.5) * 70 : 0,
+        vy: kind === "barrier" ? (Math.random() - 0.5) * 50 : 0,
+        isDynamic: kind === "barrier",
       });
     }
   }
@@ -313,6 +316,8 @@
       phase: Math.random() * Math.PI * 2,
       swayAmp: type.kind === "jelly" ? 38 : type.kind === "dolphin" ? 26 : 16,
       swayFreq: type.kind === "jelly" ? 1.8 : 2.6,
+      turnTimer: 1.5 + Math.random() * 2.5,
+      targetAngle: angle,
     });
   }
 
@@ -558,7 +563,17 @@
     if (player.y < pad + 44) { player.y = pad + 44; player.vy *= -0.25; }
     if (player.y > height - pad) { player.y = height - pad; player.vy *= -0.25; }
 
-    // Solid collision against static obstacles (rocks, coral reefs, floating barriers)
+    // Move dynamic floating barriers gently and bounce off edges
+    for (const o of obstacles) {
+      if (!o.isDynamic) continue;
+      o.x += o.vx * dt;
+      o.y += o.vy * dt;
+      o.angle += 0.25 * dt;
+      if (o.x < 60 || o.x > width - 60) o.vx *= -1;
+      if (o.y < 100 || o.y > height - 60) o.vy *= -1;
+    }
+
+    // Solid collision against static & moving obstacles
     for (const o of obstacles) {
       const dx = player.x - o.x;
       const dy = player.y - o.y;
@@ -680,6 +695,18 @@
     for (let i = wildlife.length - 1; i >= 0; i--) {
       const a = wildlife[i];
       a.phase += dt * a.swayFreq;
+
+      // Occasional gentle heading shift for unpredictable but fair movement
+      a.turnTimer -= dt;
+      if (a.turnTimer <= 0) {
+        a.turnTimer = 1.6 + Math.random() * 2.4;
+        a.targetAngle = a.angle + (Math.random() - 0.5) * 0.9;
+      }
+      let diff = a.targetAngle - a.angle;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      a.angle += diff * Math.min(1, 1.4 * dt);
+
       const perp = a.angle + Math.PI / 2;
       const sway = Math.cos(a.phase) * a.swayAmp;
       a.x += (Math.cos(a.angle) * a.speed + Math.cos(perp) * sway) * dt;
