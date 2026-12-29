@@ -92,9 +92,11 @@
   window.addEventListener("resize", resize);
   resize();
 
-  // Persistent high score
+  // Persistent high score & progression
   const HIGHSCORE_KEY = "tidekeeper_highscore_v1";
+  const L2_UNLOCKED_KEY = "tidekeeper_l2_unlocked_v1";
   let highScore = Number(localStorage.getItem(HIGHSCORE_KEY) || 0);
+  let level2Unlocked = localStorage.getItem(L2_UNLOCKED_KEY) === "1";
   startHighscoreEl.textContent = String(highScore);
 
   // Game state
@@ -181,13 +183,13 @@
   let popups = [];
   let bubbles = [];
 
-  function spawnObstacles() {
+  function spawnObstacles(count = 3, speedMult = 1) {
     obstacles = [];
     const kinds = ["rock", "coral", "barrier"];
-    const targetCount = 3; // Easy-to-medium Level 1: fewer, well-spaced obstacles
+    const targetCount = count;
     let attempts = 0;
 
-    while (obstacles.length < targetCount && attempts < 120) {
+    while (obstacles.length < targetCount && attempts < 140) {
       attempts += 1;
       const kind = kinds[obstacles.length % kinds.length];
       const radius = kind === "barrier" ? 28 : kind === "coral" ? 26 : 24;
@@ -195,7 +197,7 @@
       const y = 130 + Math.random() * Math.max(120, height - 220);
 
       // Keep clear of player spawn
-      if (Math.hypot(x - width / 2, y - height / 2) < 130) continue;
+      if (Math.hypot(x - player.x, y - player.y) < 130) continue;
 
       // Keep clear of other obstacles
       const overlaps = obstacles.some((o) => Math.hypot(x - o.x, y - o.y) < radius + o.radius + 70);
@@ -208,8 +210,8 @@
         radius,
         angle: kind === "barrier" ? (Math.random() - 0.5) * 0.6 : 0,
         seed: Math.random() * Math.PI * 2,
-        vx: kind === "barrier" ? (Math.random() - 0.5) * 70 : 0,
-        vy: kind === "barrier" ? (Math.random() - 0.5) * 50 : 0,
+        vx: kind === "barrier" ? (Math.random() - 0.5) * 70 * speedMult : 0,
+        vy: kind === "barrier" ? (Math.random() - 0.5) * 50 * speedMult : 0,
         isDynamic: kind === "barrier",
       });
     }
@@ -702,9 +704,16 @@
             tutorialStep = 3;
             l2Bottles = 0;
             l2Barrels = 0;
+            if (!level2Unlocked) {
+              level2Unlocked = true;
+              localStorage.setItem(L2_UNLOCKED_KEY, "1");
+            }
+            score += 50;
+            timeRemaining += 15;
+            spawnObstacles(5, 1.35);
             for (let k = 0; k < 5; k++) spawnWaste();
             spawnWildlife();
-            addPopup(player.x, player.y - 30, "LEVEL 2: DUAL TARGETS!", "#38bdf8");
+            addPopup(player.x, player.y - 30, "LEVEL 2 UNLOCKED! +50 • +15s", "#38bdf8");
           }
         } else if (tutorialStep === 3) {
           if (w.kind === "bottle" && l2Bottles < L2_BOTTLE_GOAL) l2Bottles += 1;
