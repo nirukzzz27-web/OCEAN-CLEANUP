@@ -1,0 +1,930 @@
+(() => {
+  const canvas = document.getElementById("game-canvas");
+  const ctx = canvas.getContext("2d");
+
+  // UI elements
+  const hud = document.getElementById("hud");
+  const scoreVal = document.getElementById("score-val");
+  const wasteVal = document.getElementById("waste-val");
+  const waveVal = document.getElementById("wave-val");
+  const livesDisplay = document.getElementById("lives-display");
+  const boostFill = document.getElementById("boost-fill");
+  const comboBadge = document.getElementById("combo-badge");
+  const muteBtn = document.getElementById("mute-btn");
+  const pauseBtn = document.getElementById("pause-btn");
+
+  const startScreen = document.getElementById("start-screen");
+  const pauseScreen = document.getElementById("pause-screen");
+  const gameoverScreen = document.getElementById("gameover-screen");
+
+  const startBtn = document.getElementById("start-btn");
+  const resumeBtn = document.getElementById("resume-btn");
+  const restartFromPauseBtn = document.getElementById("restart-from-pause-btn");
+  const restartBtn = document.getElementById("restart-btn");
+
+  const startHighscoreEl = document.getElementById("start-highscore");
+  const finalScoreEl = document.getElementById("final-score");
+  const finalHighscoreEl = document.getElementById("final-highscore");
+  const finalWasteEl = document.getElementById("final-waste");
+  const finalWaveEl = document.getElementById("final-wave");
+
+  // Audio (procedural Web Audio API)
+  let audioCtx = null;
+  let muted = false;
+
+  function ensureAudio() {
+    if (!audioCtx) {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (AudioContextClass) audioCtx = new AudioContextClass();
+    }
+    if (audioCtx && audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+  }
+
+  function playTone(freq, duration, type = "sine", gainVal = 0.08, endFreq = null) {
+    if (muted || !audioCtx) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, now + duration);
+    gain.gain.setValueAtTime(gainVal, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + duration);
+  }
+
+  function playPickupSound(combo) {
+    const base = 420 + Math.min(combo, 6) * 55;
+    playTone(base, 0.14, "triangle", 0.09, base * 1.45);
+  }
+
+  function playHitSound() {
+    playTone(170, 0.28, "sawtooth", 0.11, 70);
+  }
+
+  function playGameOverSound() {
+    playTone(300, 0.22, "triangle", 0.09, 220);
+    setTimeout(() => playTone(210, 0.38, "triangle", 0.09, 120), 180);
+  }
+
+  // Canvas sizing
+  let width = window.innerWidth;
+  let height = window.innerHeight;
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  function resize() {
+    width = window.innerWidth;
+    height = window.innerHeight;
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.floor(width * dpr);
+    canvas.height = Math.floor(height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener("resize", resize);
+  resize();
+
+  // Persistent high score
+  const HIGHSCORE_KEY = "tidekeeper_highscore_v1";
+  let highScore = Number(localStorage.getItem(HIGHSCORE_KEY) || 0);
+  startHighscoreEl.textContent = String(highScore);
+
+  // Game state
+  let state = "menu"; // menu | playing | paused | gameover
+  let score = 0;
+  let collectedCount = 0;
+  let wave = 1;
+  let lives = 3;
+  let combo = 0;
+  let comboTimer = 0;
+  let elapsed = 0;
+  let shakeTime = 0;
+  let shakeMag = 0;
+  let spawnWasteTimer = 0;
+  let spawnWildTimer = 0;
+
+  // Input
+  const keys = new Set();
+  const pointer = { active: false, x: width / 2, y: height / 2 };
+
+  window.addEventListener("keydown", (e) => {
+    const code = e.code;
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(code)) {
+      e.preventDefault();
+    }
+    keys.add(code);
+    if (code === "KeyP" && (state === "playing" || state === "paused")) {
+      togglePause();
+    }
+    if (code === "Enter" && (state === "menu" || state === "gameover")) {
+      startGame();
+    }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    keys.delete(e.code);
+  });
+
+  canvas.addEventListener("pointerdown", (e) => {
+    if (state !== "playing") return;
+    pointer.active = true;
+    pointer.x = e.clientX;
+    pointer.y = e.clientY;
+  });
+
+  canvas.addEventListener("pointermove", (e) => {
+    if (!pointer.active) return;
+    pointer.x = e.clientX;
+    pointer.y = e.clientY;
+  });
+
+  window.addEventListener("pointerup", () => {
+    pointer.active = false;
+  });
+
+  // Entities
+  const player = {
+    x: 0,
+    y: 0,
+    vx: 0,
+    vy: 0,
+    angle: -Math.PI / 2,
+    radius: 22,
+    boost: 100,
+    boosting: false,
+    invuln: 0,
+    wakeTimer: 0,
+  };
+
+  let wastes = [];
+  let wildlife = [];
+  let particles = [];
+  let wakeRings = [];
+  let popups = [];
+  let bubbles = [];
+
+  const WASTE_TYPES = [
+    { kind: "bottle", points: 10, radius: 16, weight: 40 },
+    { kind: "bag", points: 15, radius: 17, weight: 28 },
+    { kind: "net", points: 25, radius: 20, weight: 20 },
+    { kind: "barrel", points: 40, radius: 19, weight: 12 },
+  ];
+
+  const WILD_TYPES = [
+    { kind: "turtle", radius: 20, speed: 62 },
+    { kind: "dolphin", radius: 22, speed: 105 },
+    { kind: "jelly", radius: 18, speed: 44 },
+    { kind: "ray", radius: 24, speed: 78 },
+  ];
+
+  function initBubbles() {
+    bubbles = [];
+    for (let i = 0; i < 36; i++) {
+      bubbles.push({
+        x: Math.random() * width,
+        y: Math.random() * height,
+        r: 1.5 + Math.random() * 3.5,
+        speed: 12 + Math.random() * 20,
+        alpha: 0.08 + Math.random() * 0.18,
+      });
+    }
+  }
+  initBubbles();
+
+  function pickWasteType() {
+    const total = WASTE_TYPES.reduce((s, t) => s + t.weight, 0);
+    let r = Math.random() * total;
+    for (const t of WASTE_TYPES) {
+      if (r < t.weight) return t;
+      r -= t.weight;
+    }
+    return WASTE_TYPES[0];
+  }
+
+  function spawnWaste() {
+    const type = pickWasteType();
+    const margin = 48;
+    let x = margin + Math.random() * Math.max(100, width - margin * 2);
+    let y = margin + Math.random() * Math.max(100, height - margin * 2);
+
+    // Keep away from immediate boat spawn position
+    if (Math.hypot(x - player.x, y - player.y) < 110) {
+      x = (player.x + width * 0.5) % width;
+      y = (player.y + height * 0.4) % height;
+    }
+
+    wastes.push({
+      ...type,
+      x,
+      y,
+      vx: (Math.random() - 0.5) * (18 + wave * 2),
+      vy: 6 + Math.random() * (14 + wave * 2),
+      rot: Math.random() * Math.PI * 2,
+      rotSpeed: (Math.random() - 0.5) * 1.1,
+      bobPhase: Math.random() * Math.PI * 2,
+    });
+  }
+
+  function spawnWildlife() {
+    const type = WILD_TYPES[Math.floor(Math.random() * WILD_TYPES.length)];
+    const edge = Math.floor(Math.random() * 4);
+    const pad = 42;
+    let x, y, tx, ty;
+
+    if (edge === 0) {
+      x = -pad;
+      y = 70 + Math.random() * Math.max(120, height - 140);
+      tx = width + pad;
+      ty = 70 + Math.random() * Math.max(120, height - 140);
+    } else if (edge === 1) {
+      x = width + pad;
+      y = 70 + Math.random() * Math.max(120, height - 140);
+      tx = -pad;
+      ty = 70 + Math.random() * Math.max(120, height - 140);
+    } else if (edge === 2) {
+      x = 70 + Math.random() * Math.max(120, width - 140);
+      y = -pad;
+      tx = 70 + Math.random() * Math.max(120, width - 140);
+      ty = height + pad;
+    } else {
+      x = 70 + Math.random() * Math.max(120, width - 140);
+      y = height + pad;
+      tx = 70 + Math.random() * Math.max(120, width - 140);
+      ty = -pad;
+    }
+
+    const angle = Math.atan2(ty - y, tx - x);
+    const speedScale = 1 + Math.min(wave - 1, 8) * 0.08;
+    wildlife.push({
+      ...type,
+      x,
+      y,
+      angle,
+      speed: type.speed * speedScale,
+      phase: Math.random() * Math.PI * 2,
+      swayAmp: type.kind === "jelly" ? 38 : type.kind === "dolphin" ? 26 : 16,
+      swayFreq: type.kind === "jelly" ? 1.8 : 2.6,
+    });
+  }
+
+  function addParticles(x, y, color, count = 10, speed = 110) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 25 + Math.random() * speed;
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        r: 2.5 + Math.random() * 4,
+        life: 0.4 + Math.random() * 0.35,
+        maxLife: 0.75,
+        color,
+      });
+    }
+  }
+
+  function addPopup(x, y, text, color = "#6ee7b7") {
+    popups.push({ x, y, text, color, life: 0.9, maxLife: 0.9 });
+  }
+
+  function updateHUD() {
+    scoreVal.textContent = String(score);
+    wasteVal.textContent = String(collectedCount);
+    waveVal.textContent = String(wave);
+    livesDisplay.textContent = "❤️".repeat(Math.max(0, lives)) + "🖤".repeat(Math.max(0, 3 - lives));
+    boostFill.style.width = `${Math.max(0, Math.min(100, player.boost))}%`;
+
+    if (combo >= 2 && comboTimer > 0) {
+      comboBadge.textContent = `x${Math.min(combo, 5)}`;
+      comboBadge.classList.remove("hidden");
+    } else {
+      comboBadge.classList.add("hidden");
+    }
+  }
+
+  function resetGame() {
+    score = 0;
+    collectedCount = 0;
+    wave = 1;
+    lives = 3;
+    combo = 0;
+    comboTimer = 0;
+    elapsed = 0;
+    shakeTime = 0;
+    shakeMag = 0;
+    spawnWasteTimer = 0.6;
+    spawnWildTimer = 1.6;
+
+    player.x = width / 2;
+    player.y = height / 2;
+    player.vx = 0;
+    player.vy = 0;
+    player.angle = -Math.PI / 2;
+    player.boost = 100;
+    player.boosting = false;
+    player.invuln = 0;
+    player.wakeTimer = 0;
+
+    wastes = [];
+    wildlife = [];
+    particles = [];
+    wakeRings = [];
+    popups = [];
+
+    for (let i = 0; i < 6; i++) spawnWaste();
+    spawnWildlife();
+    updateHUD();
+  }
+
+  function startGame() {
+    ensureAudio();
+    resetGame();
+    state = "playing";
+    hud.classList.remove("hidden");
+    startScreen.classList.add("hidden");
+    pauseScreen.classList.add("hidden");
+    gameoverScreen.classList.add("hidden");
+  }
+
+  function togglePause() {
+    if (state === "playing") {
+      state = "paused";
+      pauseScreen.classList.remove("hidden");
+    } else if (state === "paused") {
+      state = "playing";
+      pauseScreen.classList.add("hidden");
+    }
+  }
+
+  function endGame() {
+    state = "gameover";
+    playGameOverSound();
+    if (score > highScore) {
+      highScore = score;
+      localStorage.setItem(HIGHSCORE_KEY, String(highScore));
+    }
+    startHighscoreEl.textContent = String(highScore);
+    finalScoreEl.textContent = String(score);
+    finalHighscoreEl.textContent = String(highScore);
+    finalWasteEl.textContent = String(collectedCount);
+    finalWaveEl.textContent = String(wave);
+    gameoverScreen.classList.remove("hidden");
+  }
+
+  // UI Listeners
+  startBtn.addEventListener("click", startGame);
+  restartBtn.addEventListener("click", startGame);
+  restartFromPauseBtn.addEventListener("click", startGame);
+  resumeBtn.addEventListener("click", togglePause);
+  pauseBtn.addEventListener("click", togglePause);
+  muteBtn.addEventListener("click", () => {
+    muted = !muted;
+    muteBtn.textContent = muted ? "🔇" : "🔊";
+  });
+
+  // Update simulation
+  function update(dt) {
+    elapsed += dt;
+
+    // Background bubbles always drift
+    for (const b of bubbles) {
+      b.y -= b.speed * dt;
+      b.x += Math.sin(elapsed * 0.8 + b.r) * 8 * dt;
+      if (b.y < -10) {
+        b.y = height + 10;
+        b.x = Math.random() * width;
+      }
+    }
+
+    if (state !== "playing") return;
+
+    // Wave progression
+    wave = 1 + Math.floor(score / 220);
+
+    // Combo decay
+    if (comboTimer > 0) {
+      comboTimer -= dt;
+      if (comboTimer <= 0) combo = 0;
+    }
+
+    // Screen shake decay
+    if (shakeTime > 0) shakeTime -= dt;
+
+    // Player movement input
+    let ix = 0;
+    let iy = 0;
+    if (keys.has("KeyW") || keys.has("ArrowUp")) iy -= 1;
+    if (keys.has("KeyS") || keys.has("ArrowDown")) iy += 1;
+    if (keys.has("KeyA") || keys.has("ArrowLeft")) ix -= 1;
+    if (keys.has("KeyD") || keys.has("ArrowRight")) ix += 1;
+
+    if (ix === 0 && iy === 0 && pointer.active) {
+      const dx = pointer.x - player.x;
+      const dy = pointer.y - player.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 14) {
+        ix = dx / dist;
+        iy = dy / dist;
+      }
+    } else if (ix !== 0 || iy !== 0) {
+      const len = Math.hypot(ix, iy);
+      ix /= len;
+      iy /= len;
+    }
+
+    const wantsBoost = (keys.has("Space") || keys.has("ShiftLeft") || keys.has("ShiftRight")) && player.boost > 2;
+    player.boosting = wantsBoost && (ix !== 0 || iy !== 0);
+
+    if (player.boosting) {
+      player.boost = Math.max(0, player.boost - 42 * dt);
+    } else {
+      player.boost = Math.min(100, player.boost + 18 * dt);
+    }
+
+    const accel = player.boosting ? 1150 : 760;
+    const maxSpeed = player.boosting ? 420 : 275;
+
+    player.vx += ix * accel * dt;
+    player.vy += iy * accel * dt;
+
+    // Water drag
+    const drag = Math.exp(-3.4 * dt);
+    player.vx *= drag;
+    player.vy *= drag;
+
+    const speed = Math.hypot(player.vx, player.vy);
+    if (speed > maxSpeed) {
+      player.vx = (player.vx / speed) * maxSpeed;
+      player.vy = (player.vy / speed) * maxSpeed;
+    }
+
+    player.x += player.vx * dt;
+    player.y += player.vy * dt;
+
+    // Keep inside ocean bounds
+    const pad = 28;
+    if (player.x < pad) { player.x = pad; player.vx *= -0.25; }
+    if (player.x > width - pad) { player.x = width - pad; player.vx *= -0.25; }
+    if (player.y < pad + 44) { player.y = pad + 44; player.vy *= -0.25; }
+    if (player.y > height - pad) { player.y = height - pad; player.vy *= -0.25; }
+
+    // Smooth boat rotation
+    if (speed > 18) {
+      const targetAngle = Math.atan2(player.vy, player.vx);
+      let diff = targetAngle - player.angle;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      player.angle += diff * Math.min(1, 10 * dt);
+    }
+
+    if (player.invuln > 0) player.invuln -= dt;
+
+    // Wake trail
+    player.wakeTimer -= dt;
+    if (speed > 25 && player.wakeTimer <= 0) {
+      player.wakeTimer = player.boosting ? 0.045 : 0.085;
+      wakeRings.push({
+        x: player.x - Math.cos(player.angle) * 20,
+        y: player.y - Math.sin(player.angle) * 20,
+        r: player.boosting ? 10 : 7,
+        life: 0.55,
+        maxLife: 0.55,
+      });
+    }
+
+    // Spawning
+    spawnWasteTimer -= dt;
+    if (spawnWasteTimer <= 0 && wastes.length < 14 + Math.min(wave, 6)) {
+      spawnWaste();
+      spawnWasteTimer = Math.max(0.65, 1.45 - wave * 0.08);
+    }
+
+    spawnWildTimer -= dt;
+    const maxWild = Math.min(10, 3 + Math.floor(wave * 0.9));
+    if (spawnWildTimer <= 0 && wildlife.length < maxWild) {
+      spawnWildlife();
+      spawnWildTimer = Math.max(1.1, 2.7 - wave * 0.16);
+    }
+
+    // Update waste & check collection
+    for (let i = wastes.length - 1; i >= 0; i--) {
+      const w = wastes[i];
+      w.x += w.vx * dt;
+      w.y += w.vy * dt;
+      w.rot += w.rotSpeed * dt;
+      w.bobPhase += dt * 2.4;
+
+      // Wrap around horizontally, respawn if drifting off bottom
+      if (w.x < -30) w.x = width + 25;
+      if (w.x > width + 30) w.x = -25;
+      if (w.y > height + 35) {
+        w.y = -25;
+        w.x = 40 + Math.random() * Math.max(100, width - 80);
+      }
+
+      const dist = Math.hypot(w.x - player.x, w.y - player.y);
+      if (dist < w.radius + player.radius + 6) {
+        combo += 1;
+        comboTimer = 3.2;
+        const mult = Math.min(combo, 5);
+        const gained = w.points * mult;
+        score += gained;
+        collectedCount += 1;
+        player.boost = Math.min(100, player.boost + 6);
+        addParticles(w.x, w.y, "#6ee7b7", 10, 120);
+        addPopup(w.x, w.y - 10, `+${gained}${mult > 1 ? ` x${mult}` : ""}`, mult >= 3 ? "#fbbf24" : "#6ee7b7");
+        playPickupSound(combo);
+        wastes.splice(i, 1);
+      }
+    }
+
+    // Update wildlife & check collision
+    for (let i = wildlife.length - 1; i >= 0; i--) {
+      const a = wildlife[i];
+      a.phase += dt * a.swayFreq;
+      const perp = a.angle + Math.PI / 2;
+      const sway = Math.cos(a.phase) * a.swayAmp;
+      a.x += (Math.cos(a.angle) * a.speed + Math.cos(perp) * sway) * dt;
+      a.y += (Math.sin(a.angle) * a.speed + Math.sin(perp) * sway) * dt;
+
+      if (a.x < -80 || a.x > width + 80 || a.y < -80 || a.y > height + 80) {
+        wildlife.splice(i, 1);
+        continue;
+      }
+
+      if (player.invuln <= 0) {
+        const dist = Math.hypot(a.x - player.x, a.y - player.y);
+        if (dist < a.radius + player.radius - 4) {
+          lives -= 1;
+          combo = 0;
+          comboTimer = 0;
+          player.invuln = 1.6;
+          shakeTime = 0.28;
+          shakeMag = 8;
+          addParticles(player.x, player.y, "#f87171", 18, 170);
+          addPopup(player.x, player.y - 18, "CAREFUL!", "#fca5a5");
+          playHitSound();
+
+          // Knockback
+          const pushAngle = Math.atan2(player.y - a.y, player.x - a.x);
+          player.vx += Math.cos(pushAngle) * 260;
+          player.vy += Math.sin(pushAngle) * 260;
+
+          if (lives <= 0) {
+            updateHUD();
+            endGame();
+            return;
+          }
+        }
+      }
+    }
+
+    // Update wake rings
+    for (let i = wakeRings.length - 1; i >= 0; i--) {
+      const r = wakeRings[i];
+      r.r += 34 * dt;
+      r.life -= dt;
+      if (r.life <= 0) wakeRings.splice(i, 1);
+    }
+
+    // Update particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= 0.94;
+      p.vy *= 0.94;
+      p.life -= dt;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+
+    // Update popups
+    for (let i = popups.length - 1; i >= 0; i--) {
+      const pop = popups[i];
+      pop.y -= 42 * dt;
+      pop.life -= dt;
+      if (pop.life <= 0) popups.splice(i, 1);
+    }
+
+    updateHUD();
+  }
+
+  // Rendering helpers
+  function drawOceanBackground() {
+    const grad = ctx.createLinearGradient(0, 0, 0, height);
+    grad.addColorStop(0, "#0a6d94");
+    grad.addColorStop(0.5, "#074f74");
+    grad.addColorStop(1, "#042f4b");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+
+    // Subtle moving wave lines
+    ctx.save();
+    ctx.strokeStyle = "rgba(186, 230, 253, 0.08)";
+    ctx.lineWidth = 2;
+    const spacing = 64;
+    for (let y = -spacing; y < height + spacing; y += spacing) {
+      ctx.beginPath();
+      for (let x = 0; x <= width; x += 36) {
+        const wy = y + Math.sin(x * 0.012 + elapsed * 1.1 + y * 0.03) * 8;
+        if (x === 0) ctx.moveTo(x, wy);
+        else ctx.lineTo(x, wy);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Ambient bubbles
+    for (const b of bubbles) {
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(224, 242, 254, ${b.alpha})`;
+      ctx.fill();
+    }
+  }
+
+  function drawWaste(w) {
+    ctx.save();
+    const bob = Math.sin(w.bobPhase) * 2.5;
+    ctx.translate(w.x, w.y + bob);
+    ctx.rotate(w.rot);
+
+    // Subtle glow ring so waste is clearly collectible
+    ctx.beginPath();
+    ctx.arc(0, 0, w.radius + 5, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(110, 231, 183, 0.14)";
+    ctx.fill();
+
+    if (w.kind === "bottle") {
+      ctx.fillStyle = "#38bdf8";
+      ctx.strokeStyle = "#e0f2fe";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(-7, -11, 14, 22, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#ef4444";
+      ctx.fillRect(-4, -15, 8, 5);
+    } else if (w.kind === "bag") {
+      ctx.fillStyle = "rgba(241, 245, 249, 0.88)";
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-11, -6);
+      ctx.quadraticCurveTo(0, -14, 11, -6);
+      ctx.lineTo(13, 10);
+      ctx.quadraticCurveTo(0, 14, -13, 10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (w.kind === "net") {
+      ctx.strokeStyle = "#a3e635";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 14, 0, Math.PI * 2);
+      ctx.stroke();
+      for (let i = -8; i <= 8; i += 8) {
+        ctx.beginPath();
+        ctx.moveTo(i, -12);
+        ctx.lineTo(i, 12);
+        ctx.moveTo(-12, i);
+        ctx.lineTo(12, i);
+        ctx.stroke();
+      }
+    } else {
+      // Oil barrel
+      ctx.fillStyle = "#fb923c";
+      ctx.strokeStyle = "#7c2d12";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-11, -14, 22, 28, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#fed7aa";
+      ctx.fillRect(-10, -3, 20, 6);
+    }
+
+    ctx.restore();
+  }
+
+  function drawWildlife(a) {
+    ctx.save();
+    ctx.translate(a.x, a.y);
+    ctx.rotate(a.angle);
+
+    // Soft danger halo
+    ctx.beginPath();
+    ctx.arc(0, 0, a.radius + 4, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(252, 165, 165, 0.28)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    const wiggle = Math.sin(a.phase * 1.8) * 0.25;
+
+    if (a.kind === "turtle") {
+      // Flippers
+      ctx.fillStyle = "#059669";
+      ctx.beginPath();
+      ctx.ellipse(4, -14, 8, 4, -0.5 + wiggle, 0, Math.PI * 2);
+      ctx.ellipse(4, 14, 8, 4, 0.5 - wiggle, 0, Math.PI * 2);
+      ctx.ellipse(-10, -10, 6, 3.5, 0.4, 0, Math.PI * 2);
+      ctx.ellipse(-10, 10, 6, 3.5, -0.4, 0, Math.PI * 2);
+      ctx.fill();
+      // Head
+      ctx.beginPath();
+      ctx.arc(17, 0, 6, 0, Math.PI * 2);
+      ctx.fill();
+      // Shell
+      ctx.fillStyle = "#10b981";
+      ctx.strokeStyle = "#064e3b";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 15, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (a.kind === "dolphin") {
+      ctx.fillStyle = "#60a5fa";
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 22, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Tail
+      ctx.beginPath();
+      ctx.moveTo(-18, 0);
+      ctx.lineTo(-28, -9 + wiggle * 12);
+      ctx.lineTo(-25, 0);
+      ctx.lineTo(-28, 9 + wiggle * 12);
+      ctx.closePath();
+      ctx.fill();
+      // Snout
+      ctx.beginPath();
+      ctx.ellipse(22, 0, 7, 3.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Dorsal fin
+      ctx.fillStyle = "#3b82f6";
+      ctx.beginPath();
+      ctx.moveTo(-2, 0);
+      ctx.lineTo(-9, -8);
+      ctx.lineTo(-10, 0);
+      ctx.closePath();
+      ctx.fill();
+    } else if (a.kind === "jelly") {
+      // Tentacles
+      ctx.strokeStyle = "rgba(244, 114, 182, 0.85)";
+      ctx.lineWidth = 2;
+      for (let t = -8; t <= 8; t += 4) {
+        ctx.beginPath();
+        ctx.moveTo(-4, t);
+        ctx.quadraticCurveTo(-14, t + Math.sin(a.phase * 2 + t) * 5, -22, t);
+        ctx.stroke();
+      }
+      // Bell
+      ctx.fillStyle = "#f472b6";
+      ctx.beginPath();
+      ctx.arc(4, 0, 13, -Math.PI / 2, Math.PI / 2);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      // Manta ray
+      ctx.fillStyle = "#475569";
+      ctx.beginPath();
+      ctx.moveTo(18, 0);
+      ctx.quadraticCurveTo(0, -24 - wiggle * 10, -14, -8);
+      ctx.lineTo(-28, 0);
+      ctx.lineTo(-14, 8);
+      ctx.quadraticCurveTo(0, 24 + wiggle * 10, 18, 0);
+      ctx.fill();
+      ctx.fillStyle = "#94a3b8";
+      ctx.beginPath();
+      ctx.ellipse(2, 0, 10, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  function drawBoat() {
+    ctx.save();
+    ctx.translate(player.x, player.y);
+    ctx.rotate(player.angle);
+
+    if (player.invuln > 0 && Math.floor(elapsed * 14) % 2 === 0) {
+      ctx.globalAlpha = 0.45;
+    }
+
+    // Front collection net boom
+    ctx.strokeStyle = "#6ee7b7";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(14, -18);
+    ctx.quadraticCurveTo(28, 0, 14, 18);
+    ctx.stroke();
+
+    // Boost flame / foam jet
+    if (player.boosting) {
+      ctx.fillStyle = "rgba(56, 189, 248, 0.75)";
+      ctx.beginPath();
+      ctx.moveTo(-22, -7);
+      ctx.lineTo(-38 - Math.random() * 10, 0);
+      ctx.lineTo(-22, 7);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Hull
+    ctx.fillStyle = "#f8fafc";
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(22, 0);
+    ctx.quadraticCurveTo(10, -15, -18, -13);
+    ctx.lineTo(-22, 0);
+    ctx.lineTo(-18, 13);
+    ctx.quadraticCurveTo(10, 15, 22, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Accent stripe
+    ctx.fillStyle = "#10b981";
+    ctx.beginPath();
+    ctx.roundRect(-14, -9, 24, 18, 5);
+    ctx.fill();
+
+    // Cabin
+    ctx.fillStyle = "#0284c7";
+    ctx.beginPath();
+    ctx.roundRect(-10, -7, 14, 14, 4);
+    ctx.fill();
+
+    // Windshield highlight
+    ctx.fillStyle = "#bae6fd";
+    ctx.fillRect(1, -5, 4, 10);
+
+    ctx.restore();
+  }
+
+  function render() {
+    ctx.save();
+    if (shakeTime > 0) {
+      const sx = (Math.random() - 0.5) * shakeMag;
+      const sy = (Math.random() - 0.5) * shakeMag;
+      ctx.translate(sx, sy);
+    }
+
+    drawOceanBackground();
+
+    // Wake rings
+    for (const r of wakeRings) {
+      const alpha = (r.life / r.maxLife) * 0.35;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(224, 242, 254, ${alpha})`;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    for (const w of wastes) drawWaste(w);
+    for (const a of wildlife) drawWildlife(a);
+    if (state !== "menu") drawBoat();
+
+    // Particles
+    for (const p of particles) {
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Popups
+    ctx.font = "800 16px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    for (const pop of popups) {
+      ctx.globalAlpha = Math.max(0, pop.life / pop.maxLife);
+      ctx.fillStyle = "#021828";
+      ctx.fillText(pop.text, pop.x + 1, pop.y + 1);
+      ctx.fillStyle = pop.color;
+      ctx.fillText(pop.text, pop.x, pop.y);
+    }
+    ctx.globalAlpha = 1;
+
+    ctx.restore();
+  }
+
+  // Main loop
+  let lastTime = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();

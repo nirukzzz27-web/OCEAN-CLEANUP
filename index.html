@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>TideKeeper — 2D Ocean Cleanup</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-wrapper">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- HUD -->
+    <div id="hud" class="hidden">
+      <div class="hud-left">
+        <div class="hud-card">
+          <span class="label">SCORE</span>
+          <span id="score-val" class="value">0</span>
+        </div>
+        <div class="hud-card">
+          <span class="label">COLLECTED</span>
+          <span id="waste-val" class="value">0</span>
+        </div>
+        <div id="combo-badge" class="combo-badge hidden">x2</div>
+      </div>
+
+      <div class="hud-center">
+        <div class="hud-card meter-card">
+          <span class="label">BOOST</span>
+          <div class="meter-track">
+            <div id="boost-fill" class="meter-fill"></div>
+          </div>
+        </div>
+        <div class="hud-card level-card">
+          <span class="label">WAVE</span>
+          <span id="wave-val" class="value">1</span>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <div class="hud-card lives-card" aria-label="Lives">
+          <span id="lives-display">❤️❤️❤️</span>
+        </div>
+        <button id="mute-btn" class="icon-btn" title="Toggle Sound" aria-label="Toggle Sound">🔊</button>
+        <button id="pause-btn" class="icon-btn" title="Pause" aria-label="Pause">⏸️</button>
+      </div>
+    </div>
+
+    <!-- Start Overlay -->
+    <div id="start-screen" class="overlay">
+      <div class="panel">
+        <div class="badge">ECO ARCADE</div>
+        <h1>TideKeeper</h1>
+        <p class="subtitle">
+          Pilot the cleanup boat, scoop up floating waste, and protect marine wildlife.
+        </p>
+
+        <div class="legend">
+          <div class="legend-col">
+            <h3>Collect Waste</h3>
+            <div class="legend-item"><span class="dot waste-bottle"></span> Bottle <b>+10</b></div>
+            <div class="legend-item"><span class="dot waste-bag"></span> Plastic Bag <b>+15</b></div>
+            <div class="legend-item"><span class="dot waste-net"></span> Ghost Net <b>+25</b></div>
+            <div class="legend-item"><span class="dot waste-barrel"></span> Oil Drum <b>+40</b></div>
+          </div>
+          <div class="legend-col">
+            <h3>Avoid Wildlife</h3>
+            <div class="legend-item"><span class="dot wild-turtle"></span> Sea Turtle</div>
+            <div class="legend-item"><span class="dot wild-dolphin"></span> Dolphin</div>
+            <div class="legend-item"><span class="dot wild-jelly"></span> Jellyfish</div>
+            <div class="legend-item"><span class="dot wild-ray"></span> Manta Ray</div>
+          </div>
+        </div>
+
+        <div class="controls-hint">
+          <span><kbd>WASD</kbd> / <kbd>Arrows</kbd> Move</span>
+          <span><kbd>Space</kbd> Boost</span>
+          <span><kbd>P</kbd> Pause</span>
+        </div>
+
+        <button id="start-btn" class="primary-btn">Start Cleanup</button>
+        <p class="high-score-text">Best Score: <span id="start-highscore">0</span></p>
+      </div>
+    </div>
+
+    <!-- Pause Overlay -->
+    <div id="pause-screen" class="overlay hidden">
+      <div class="panel compact">
+        <h2>Paused</h2>
+        <p class="subtitle">Take a breather—the ocean is waiting.</p>
+        <div class="btn-row">
+          <button id="resume-btn" class="primary-btn">Resume</button>
+          <button id="restart-from-pause-btn" class="secondary-btn">Restart</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Game Over Overlay -->
+    <div id="gameover-screen" class="overlay hidden">
+      <div class="panel compact">
+        <div class="badge danger">SHIFT OVER</div>
+        <h2>Cleanup Complete</h2>
+        <div class="stats-grid">
+          <div class="stat-box">
+            <span class="label">SCORE</span>
+            <span id="final-score" class="value">0</span>
+          </div>
+          <div class="stat-box">
+            <span class="label">BEST</span>
+            <span id="final-highscore" class="value">0</span>
+          </div>
+          <div class="stat-box">
+            <span class="label">WASTE</span>
+            <span id="final-waste" class="value">0</span>
+          </div>
+          <div class="stat-box">
+            <span class="label">WAVE</span>
+            <span id="final-wave" class="value">1</span>
+          </div>
+        </div>
+        <button id="restart-btn" class="primary-btn">Play Again</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
