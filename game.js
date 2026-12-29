@@ -179,7 +179,7 @@
   function spawnObstacles() {
     obstacles = [];
     const kinds = ["rock", "coral", "barrier"];
-    const targetCount = Math.min(8, Math.max(5, Math.floor((width * height) / 140000)));
+    const targetCount = 3; // Easy-to-medium Level 1: fewer, well-spaced obstacles
     let attempts = 0;
 
     while (obstacles.length < targetCount && attempts < 120) {
@@ -298,7 +298,8 @@
     }
 
     const angle = Math.atan2(ty - y, tx - x);
-    const speedScale = 1 + Math.min(wave - 1, 8) * 0.08;
+    const level1Slow = tutorialStep === 2 ? 0.65 : 1;
+    const speedScale = level1Slow * (1 + Math.min(wave - 1, 8) * 0.08);
     wildlife.push({
       ...type,
       x,
@@ -598,7 +599,7 @@
     }
 
     spawnWildTimer -= dt;
-    const maxWild = tutorialStep === 1 ? 0 : Math.min(10, 3 + Math.floor(wave * 0.9));
+    const maxWild = tutorialStep === 1 ? 0 : tutorialStep === 2 ? 2 : Math.min(10, 3 + Math.floor(wave * 0.9));
     if (tutorialStep !== 1 && spawnWildTimer <= 0 && wildlife.length < maxWild) {
       spawnWildlife();
       spawnWildTimer = Math.max(1.1, 2.7 - wave * 0.16);
@@ -764,11 +765,14 @@
     ctx.translate(w.x, w.y + bob);
     ctx.rotate(w.rot);
 
-    // Subtle glow ring so waste is clearly collectible
+    // High-visibility glow ring so waste stands out clearly
     ctx.beginPath();
-    ctx.arc(0, 0, w.radius + 5, 0, Math.PI * 2);
-    ctx.fillStyle = "rgba(110, 231, 183, 0.14)";
+    ctx.arc(0, 0, w.radius + 7, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(110, 231, 183, 0.24)";
     ctx.fill();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
 
     if (w.kind === "bottle") {
       ctx.fillStyle = "#38bdf8";
