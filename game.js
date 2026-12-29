@@ -156,6 +156,12 @@
     keys.delete(e.code);
   });
 
+  // Prevent stuck keys if user switches tabs or loses window focus
+  window.addEventListener("blur", () => {
+    keys.clear();
+    pointer.active = false;
+  });
+
   canvas.addEventListener("pointerdown", (e) => {
     if (state !== "playing") return;
     pointer.active = true;
@@ -763,6 +769,7 @@
             if (!level2Unlocked) {
               level2Unlocked = true;
               localStorage.setItem(L2_UNLOCKED_KEY, "1");
+              updateLevelButtons();
             }
             score += 50;
             timeRemaining += 15;
