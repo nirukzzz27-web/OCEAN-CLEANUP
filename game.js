@@ -11,6 +11,9 @@
   const livesDisplay = document.getElementById("lives-display");
   const boostFill = document.getElementById("boost-fill");
   const comboBadge = document.getElementById("combo-badge");
+  const tutorialBanner = document.getElementById("tutorial-banner");
+  const tutorialStepEl = document.getElementById("tutorial-step");
+  const tutorialTextEl = document.getElementById("tutorial-text");
   const muteBtn = document.getElementById("mute-btn");
   const pauseBtn = document.getElementById("pause-btn");
 
@@ -102,6 +105,8 @@
   let lives = 3;
   const ROUND_DURATION = 90;
   let timeRemaining = ROUND_DURATION;
+  let tutorialStep = 1; // 1: collect 3 waste, 2: avoid wildlife + collect 4 more, 0: done
+  let tutorialCollected = 0;
   let combo = 0;
   let comboTimer = 0;
   let elapsed = 0;
@@ -348,6 +353,18 @@
     } else {
       comboBadge.classList.add("hidden");
     }
+
+    if (state === "playing" && tutorialStep === 1) {
+      tutorialBanner.classList.remove("hidden");
+      tutorialStepEl.textContent = "LEVEL 1 • STEP 1 / 2";
+      tutorialTextEl.textContent = `Collect 3 floating waste items (${tutorialCollected}/3) — steer around obstacles!`;
+    } else if (state === "playing" && tutorialStep === 2) {
+      tutorialBanner.classList.remove("hidden");
+      tutorialStepEl.textContent = "LEVEL 1 • STEP 2 / 2";
+      tutorialTextEl.textContent = `Avoid marine wildlife & collect 4 more waste items (${tutorialCollected}/4)`;
+    } else {
+      tutorialBanner.classList.add("hidden");
+    }
   }
 
   function resetGame() {
@@ -356,6 +373,8 @@
     wave = 1;
     lives = 3;
     timeRemaining = ROUND_DURATION;
+    tutorialStep = 1;
+    tutorialCollected = 0;
     combo = 0;
     comboTimer = 0;
     elapsed = 0;
@@ -383,7 +402,7 @@
 
     spawnObstacles();
     for (let i = 0; i < 6; i++) spawnWaste();
-    spawnWildlife();
+    // Level 1 Step 1 starts with calm water (no wildlife until Step 2)
     updateHUD();
   }
 
@@ -579,8 +598,8 @@
     }
 
     spawnWildTimer -= dt;
-    const maxWild = Math.min(10, 3 + Math.floor(wave * 0.9));
-    if (spawnWildTimer <= 0 && wildlife.length < maxWild) {
+    const maxWild = tutorialStep === 1 ? 0 : Math.min(10, 3 + Math.floor(wave * 0.9));
+    if (tutorialStep !== 1 && spawnWildTimer <= 0 && wildlife.length < maxWild) {
       spawnWildlife();
       spawnWildTimer = Math.max(1.1, 2.7 - wave * 0.16);
     }
@@ -614,6 +633,23 @@
         addPopup(w.x, w.y - 10, `+${gained}${mult > 1 ? ` x${mult}` : ""}`, mult >= 3 ? "#fbbf24" : "#6ee7b7");
         playPickupSound(combo);
         wastes.splice(i, 1);
+
+        // Advance Level 1 two-step guide
+        if (tutorialStep === 1) {
+          tutorialCollected += 1;
+          if (tutorialCollected >= 3) {
+            tutorialStep = 2;
+            tutorialCollected = 0;
+            spawnWildlife();
+            addPopup(player.x, player.y - 30, "STEP 2: AVOID WILDLIFE!", "#fbbf24");
+          }
+        } else if (tutorialStep === 2) {
+          tutorialCollected += 1;
+          if (tutorialCollected >= 4) {
+            tutorialStep = 0;
+            addPopup(player.x, player.y - 30, "LEVEL 1 COMPLETE!", "#6ee7b7");
+          }
+        }
       }
     }
 
