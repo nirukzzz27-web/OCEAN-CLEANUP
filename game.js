@@ -162,10 +162,42 @@
 
   let wastes = [];
   let wildlife = [];
+  let obstacles = [];
   let particles = [];
   let wakeRings = [];
   let popups = [];
   let bubbles = [];
+
+  function spawnObstacles() {
+    obstacles = [];
+    const kinds = ["rock", "coral", "barrier"];
+    const targetCount = Math.min(8, Math.max(5, Math.floor((width * height) / 140000)));
+    let attempts = 0;
+
+    while (obstacles.length < targetCount && attempts < 120) {
+      attempts += 1;
+      const kind = kinds[obstacles.length % kinds.length];
+      const radius = kind === "barrier" ? 28 : kind === "coral" ? 26 : 24;
+      const x = 90 + Math.random() * Math.max(120, width - 180);
+      const y = 130 + Math.random() * Math.max(120, height - 220);
+
+      // Keep clear of player spawn
+      if (Math.hypot(x - width / 2, y - height / 2) < 130) continue;
+
+      // Keep clear of other obstacles
+      const overlaps = obstacles.some((o) => Math.hypot(x - o.x, y - o.y) < radius + o.radius + 70);
+      if (overlaps) continue;
+
+      obstacles.push({
+        kind,
+        x,
+        y,
+        radius,
+        angle: kind === "barrier" ? (Math.random() - 0.5) * 0.6 : 0,
+        seed: Math.random() * Math.PI * 2,
+      });
+    }
+  }
 
   const WASTE_TYPES = [
     { kind: "bottle", points: 10, radius: 16, weight: 40 },
@@ -332,10 +364,12 @@
 
     wastes = [];
     wildlife = [];
+    obstacles = [];
     particles = [];
     wakeRings = [];
     popups = [];
 
+    spawnObstacles();
     for (let i = 0; i < 6; i++) spawnWaste();
     spawnWildlife();
     updateHUD();
@@ -472,6 +506,25 @@
     if (player.x > width - pad) { player.x = width - pad; player.vx *= -0.25; }
     if (player.y < pad + 44) { player.y = pad + 44; player.vy *= -0.25; }
     if (player.y > height - pad) { player.y = height - pad; player.vy *= -0.25; }
+
+    // Solid collision against static obstacles (rocks, coral reefs, floating barriers)
+    for (const o of obstacles) {
+      const dx = player.x - o.x;
+      const dy = player.y - o.y;
+      const dist = Math.hypot(dx, dy);
+      const minDist = player.radius + o.radius;
+      if (dist > 0 && dist < minDist) {
+        const nx = dx / dist;
+        const ny = dy / dist;
+        player.x = o.x + nx * minDist;
+        player.y = o.y + ny * minDist;
+        const dot = player.vx * nx + player.vy * ny;
+        if (dot < 0) {
+          player.vx -= 1.35 * dot * nx;
+          player.vy -= 1.35 * dot * ny;
+        }
+      }
+    }
 
     // Smooth boat rotation
     if (speed > 18) {
@@ -868,6 +921,68 @@
     ctx.restore();
   }
 
+  function drawObstacle(o) {
+    ctx.save();
+    ctx.translate(o.x, o.y);
+
+    // Subtle water ripple ring around static obstacle
+    ctx.beginPath();
+    ctx.arc(0, 0, o.radius + 5 + Math.sin(elapsed * 2 + o.seed) * 2, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(224, 242, 254, 0.22)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    if (o.kind === "rock") {
+      ctx.fillStyle = "#475569";
+      ctx.strokeStyle = "#1e293b";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-22, 6);
+      ctx.lineTo(-16, -16);
+      ctx.lineTo(4, -22);
+      ctx.lineTo(22, -8);
+      ctx.lineTo(19, 14);
+      ctx.lineTo(-6, 20);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Moss highlight
+      ctx.fillStyle = "#64748b";
+      ctx.beginPath();
+      ctx.ellipse(-4, -8, 10, 6, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (o.kind === "coral") {
+      const colors = ["#fb7185", "#f472b6", "#fb923c"];
+      for (let i = 0; i < 3; i++) {
+        const a = (i * Math.PI * 2) / 3 + o.seed * 0.2;
+        ctx.fillStyle = colors[i];
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * 10, Math.sin(a) * 10, 12, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = "#fda4af";
+      ctx.beginPath();
+      ctx.arc(0, 0, 9, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Floating barrier boom
+      ctx.rotate(o.angle);
+      ctx.fillStyle = "#f97316";
+      ctx.strokeStyle = "#7c2d12";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-28, -10, 56, 20, 10);
+      ctx.fill();
+      ctx.stroke();
+      // White warning stripes
+      ctx.fillStyle = "#f8fafc";
+      ctx.fillRect(-16, -9, 9, 18);
+      ctx.fillRect(7, -9, 9, 18);
+    }
+
+    ctx.restore();
+  }
+
   function render() {
     ctx.save();
     if (shakeTime > 0) {
@@ -888,6 +1003,7 @@
       ctx.stroke();
     }
 
+    for (const o of obstacles) drawObstacle(o);
     for (const w of wastes) drawWaste(w);
     for (const a of wildlife) drawWildlife(a);
     if (state !== "menu") drawBoat();
