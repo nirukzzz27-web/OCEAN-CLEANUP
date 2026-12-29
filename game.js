@@ -6,6 +6,7 @@
   const hud = document.getElementById("hud");
   const scoreVal = document.getElementById("score-val");
   const wasteVal = document.getElementById("waste-val");
+  const timeVal = document.getElementById("time-val");
   const waveVal = document.getElementById("wave-val");
   const livesDisplay = document.getElementById("lives-display");
   const boostFill = document.getElementById("boost-fill");
@@ -99,6 +100,8 @@
   let collectedCount = 0;
   let wave = 1;
   let lives = 3;
+  const ROUND_DURATION = 90;
+  let timeRemaining = ROUND_DURATION;
   let combo = 0;
   let comboTimer = 0;
   let elapsed = 0;
@@ -324,9 +327,17 @@
     popups.push({ x, y, text, color, life: 0.9, maxLife: 0.9 });
   }
 
+  function formatTime(sec) {
+    const s = Math.max(0, Math.ceil(sec));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${m}:${String(rem).padStart(2, "0")}`;
+  }
+
   function updateHUD() {
     scoreVal.textContent = String(score);
     wasteVal.textContent = String(collectedCount);
+    timeVal.textContent = formatTime(timeRemaining);
     waveVal.textContent = String(wave);
     livesDisplay.textContent = "❤️".repeat(Math.max(0, lives)) + "🖤".repeat(Math.max(0, 3 - lives));
     boostFill.style.width = `${Math.max(0, Math.min(100, player.boost))}%`;
@@ -344,6 +355,7 @@
     collectedCount = 0;
     wave = 1;
     lives = 3;
+    timeRemaining = ROUND_DURATION;
     combo = 0;
     comboTimer = 0;
     elapsed = 0;
@@ -436,6 +448,15 @@
     }
 
     if (state !== "playing") return;
+
+    // Countdown timer
+    timeRemaining -= dt;
+    if (timeRemaining <= 0) {
+      timeRemaining = 0;
+      updateHUD();
+      endGame();
+      return;
+    }
 
     // Wave progression
     wave = 1 + Math.floor(score / 220);
